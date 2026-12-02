@@ -1,0 +1,7 @@
+# Only the Scripts folder is scanned for package dependencies
+/.git/
+/.Rproj.user/
+/changes/
+/data/
+/renv/
+/scipts/

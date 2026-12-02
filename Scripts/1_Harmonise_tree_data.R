@@ -5,16 +5,9 @@
 # This script reads every contributor file (CSV, TSV, Excel, GPX, KML) in the 
 # raw input folder, matches each column to BAM_variable_dictionary.csv and 
 # writes one record per tree observation. Coordinates are converted to WGS84 
-# decimal degrees, sizes to dictionary units and observer names to one spelling 
-# per person; every change is logged.
-#
-# The pipeline runs in five numbered steps, one script each, in this order:
-#   1_Harmonise_tree_data.R       harmonisation (this script)
-#   2_QAQC_BAM_Data.qmd           quality control and the public data file
-#   3_TRY_comparison_check.R      comparison with the TRY Plant Trait Database
-#   4_Environmental_covariates.R  environmental covariates and Figure 3
-#   5_Summary_report_BAM.qmd      dataset summaries and Figure 2
-# Every path and setting of the pipeline is set in Section 1 of this script.
+# EPSG:4326 decimal degrees, sizes to dictionary units and observer names every 
+# change is logged.
+# ------------------------------------------------------------------------------
 
 
 # Paths and setup
@@ -24,24 +17,25 @@ input_tables_folder <- "data/input_tables"  # correction lists (not public)
 raw_input_folder    <- "data/raw_input"     # one sub-folder per data collection method
 results_folder      <- "data/outputs"       # results of every step
 
-# The variable dictionary, read from the input tables folder 
+# The variable dictionary, read from the input tables folder It holds the limits
+# and rules of the quality control.
 
 dictionary_name <- "BAM_variable_dictionary.csv"
 
 # World Flora Online backbone (classification.csv or its folder); "" skips
+# species matching in step 2.
 
 wfo_backbone_file <- "data/WFO"
 
-# Tree photographs, searched with all sub-folders
+# Tree photographs, searched with all sub-folders; "" skips them in step 2.
 
 photo_source_folder <- "data/Bam Photos"
 
-# TRY release (the .txt file or its folder) 
+# TRY release (the .txt file or its folder)
 
 try_data_file <- "data/TRY_Dataset"
 
-# Environmental data for step 4: download folder, climate period and optional
-# local copies ("" downloads the data).
+# Environmental data for step 4
 
 environment_data_folder           <- "data/environment"
 climate_period                    <- "1991:2020"
@@ -55,18 +49,22 @@ dem_local_source                  <- ""  # elevation model (GeoTIFF); "" uses Co
 # IUCN Red List range polygons of the African elephants, used in step 2 to
 # check reports of elephant damage: the folder holding the GeoPackages (or
 # shapefiles) downloaded from https://www.iucnredlist.org for the savanna
-# elephant (Loxodonta africana) and the forest elephant (L. cyclotis)
+# elephant (Loxodonta africana) and the forest elephant (L. cyclotis).
 
 elephant_range_folder <- "data/elephant_geopackage"
+
 iucn_red_list_version <- "3"
+
+# Version of the BAM field protocol 
+bam_protocol_version <- "3"
 
 # Files in which a tree recorded on several sheets carries the same
 # identifier on every sheet, so that its position may be copied from one
-# sheet to another
+# sheet to another.
 
 files_with_trees_shared_across_sheets <- c()
 
-# UTM zone for files that do not state one, for example "36S"; NA infers it.
+# UTM zone for files that do not state one
 
 utm_zone_when_not_stated <- NA
 
@@ -78,16 +76,24 @@ species_when_not_recorded <- "Adansonia digitata"
 
 day_first_dates <- TRUE
 
-# Files whose observation dates are taken from the photograph file names.
+# Files whose observation dates are taken from the photograph file names, for
+# example tree-location_20261004070213611.jpg gives 2026-10-04. 
 
 files_dated_from_photographs <- c("Kremetart_negative_trees.csv")
+
+# Rifa dataset only core attributes are used, because the other attributes are 
+# restricted by the data provider.
+
+files_with_selected_values <- list(
+  "21 11 2026 Baobab_baseline_v1_Tafadzwa_Matengo" = c("position", "girth", "height", "canopy")
+)
 
 # TRUE also removes trees recorded as dead in a status column
 
 remove_trees_recorded_as_dead <- TRUE
 
 
-# packages and saved paths
+# packages and saved paths------------------------------------------------------
 
 # rstudioapi is optional: it finds the folder of this script when run in
 # RStudio.
@@ -157,6 +163,7 @@ figures_folder             <- file.path(results_folder, "5_FIGURES")
 
 # The dictionary is read from the input tables folder, or from the scripts
 # folder if it is kept there; the first found is used.
+
 dictionary_places <- c(file.path(input_tables_folder, dictionary_name), file.path(scripts_folder, dictionary_name))
 dictionary_file <- dictionary_places[file.exists(dictionary_places)][1]
 if (is.na(dictionary_file)) {
@@ -185,7 +192,7 @@ path_names <- c("raw_input_folder", "results_folder", "harmonised_results_folder
                 "try_data_file", "environment_data_folder", "climate_period", "chirps_local_folder",
                 "terraclimate_pet_local_source", "era5land_temperature_local_source", "isda_local_folder",
                 "protected_areas_local_source", "dem_local_source", "elephant_range_folder",
-                "iucn_red_list_version")
+                "iucn_red_list_version", "bam_protocol_version")
 pipeline_paths <- tibble(name = path_names,
                          value = vapply(path_names, function(n) as.character(get(n)), character(1)))
 paths_file <- file.path(scripts_folder, "pipeline_paths.csv")
@@ -195,7 +202,7 @@ message("Paths saved in ", paths_file, ":\n",
 start_time <- Sys.time()
 
 
-# create some helper function
+# create some helper function---------------------------------------------------
 
 # tidy_text() writes text in a comparable form: lower case, no accents and
 # single spaces.
@@ -444,13 +451,13 @@ read_whole_position <- function(text) {
   }
   raw <- toupper(trimws(as.character(text)))
   if (is.na(raw) || raw == "") return(NULL)
-  
+
   # WKT point: POINT (longitude latitude).
   
   wkt <- regmatches(raw, regexec(
     "^POINT\\s*Z?M?\\s*\\(\\s*([-+]?[0-9.]+(?:E[-+]?\\d+)?)\\s+([-+]?[0-9.]+(?:E[-+]?\\d+)?)", raw, perl = TRUE))[[1]]
   if (length(wkt) == 3) return(result(as.numeric(wkt[3]), as.numeric(wkt[2]), "WKT point (longitude first)"))
-  
+
   # MGRS grid reference.
   
   if (grepl("^\\d{1,2}\\s*[C-HJ-NP-X]\\s*[A-HJ-NP-Z][A-HJ-NP-V]\\s*\\d*\\s*\\d*$", raw, perl = TRUE)) {
@@ -458,7 +465,7 @@ read_whole_position <- function(text) {
     if (!is.null(position)) return(result(position$latitude, position$longitude, position$style))
     return(result(NA_real_, NA_real_, "not recognised", "looks like an MGRS reference but is not valid"))
   }
-  
+
   # UTM with the zone written in the cell.
   
   utm_text <- trimws(gsub("\\s+", " ", gsub("\\b(UTM|ZONE|WGS ?84)\\b|[,;:]", " ", raw, perl = TRUE)))
@@ -493,9 +500,9 @@ read_whole_position <- function(text) {
                     paste0("UTM in the cell (zone ", zone, if (southern) " south" else " north", ", WGS 84)")))
     }
   }
-  
+
   text <- standardise_coordinate_text(raw)
-  
+
   # Both coordinates with compass letters.
   
   compass <- regmatches(text, gregexpr(compass_letter_pattern, text, perl = TRUE))[[1]]
@@ -514,8 +521,9 @@ read_whole_position <- function(text) {
     }
     return(result(NA_real_, NA_real_, "not recognised", "both coordinates in one cell, could not be separated"))
   }
-  
+
   # A decimal pair or a KoboToolbox geopoint; both numbers need decimals.
+  
   pair <- regmatches(text, regexec(
     "^(-?\\d+\\.\\d+)\\s+(-?\\d+\\.\\d+)((\\s+-?\\d+(\\.\\d+)?){0,2})$", text, perl = TRUE))[[1]]
   if (length(pair) >= 3) {
@@ -546,7 +554,7 @@ convert_coordinates <- function(latitude_text, longitude_text) {
     lat_empty <- is.na(lat_cell) || trimws(lat_cell) == ""
     lon_empty <- is.na(lon_cell) || trimws(lon_cell) == ""
     if (lat_empty && lon_empty) next
-    
+
     # A whole position in one cell supplies both coordinates.
     whole <- NULL
     for (cell in unique(c(if (!lat_empty) lat_cell, if (!lon_empty) lon_cell))) {
@@ -558,7 +566,7 @@ convert_coordinates <- function(latitude_text, longitude_text) {
       written_as[i] <- whole$style; add_note(i, whole$note)
       next
     }
-    
+
     lat_reading <- if (!lat_empty) read_single_coordinate(lat_cell, "latitude") else NULL
     lon_reading <- if (!lon_empty) read_single_coordinate(lon_cell, "longitude") else NULL
     # Compass letters reveal swapped latitude and longitude columns.
@@ -593,7 +601,7 @@ convert_coordinates <- function(latitude_text, longitude_text) {
 }
 
 
-# 5. Variable dictionary 
+# Variable dictionary ----------------------------------------------------------
 
 dictionary <- read_csv(dictionary_file, col_types = cols(.default = col_character()),
                        na = c("", "NA"), progress = FALSE) %>%
@@ -609,6 +617,7 @@ dictionary$exclude_text <- coalesce(dictionary$exclude_patterns, "")
 
 # variable_for() returns the variable with a given role, so that variables can
 # be renamed in the dictionary.
+
 variable_for <- function(role_name) {
   hit <- dictionary$variable_name[dictionary$role %in% role_name]
   if (length(hit) == 0) NA_character_ else hit[1]
@@ -885,6 +894,7 @@ names_listed_in_sheet <- function(grid) {
 
 # Workbook text, used later to find the country, UTM zone and species of a
 # file.
+
 workbook_text <- list()
 
 sheet_to_records <- function(grid, file_label, sheet_name) {
@@ -896,10 +906,10 @@ sheet_to_records <- function(grid, file_label, sheet_name) {
   constant <- find_constant_columns(grid)
   layout <- find_layout(grid, constant)
   if (is.null(layout)) return(empty_result("no row of recognised column names; no tree records"))
-  
+
   headings <- layout$headings
   n_columns <- ncol(grid)
-  
+
   matches <- lapply(seq_len(n_columns), function(j) {
     is_constant <- j %in% constant$column
     heading <- headings[j]
@@ -929,7 +939,7 @@ sheet_to_records <- function(grid, file_label, sheet_name) {
       observation_in_heading(h), character(1)),
     group = layout$group_labels
   )
-  
+
   data_rows <- seq(layout$first_data_row, length.out = max(0, nrow(grid) - layout$first_data_row + 1))
   usable <- setdiff(seq_len(n_columns), constant$column)
   header_texts <- tidy_text(headings)
@@ -959,7 +969,7 @@ sheet_to_records <- function(grid, file_label, sheet_name) {
     }
   }
   if (!any(keep_row)) return(empty_result("column names found but no data rows"))
-  
+
   # Work out how the observations are laid out in the sheet.
   recognised <- column_table %>% filter(!is.na(variable))
   named_observations <- unique(na.omit(recognised$observation))
@@ -988,17 +998,17 @@ sheet_to_records <- function(grid, file_label, sheet_name) {
   }
   observations <- unique(na.omit(observation_of_column))
   if (length(observations) == 0) observations <- NA_character_
-  
+
   title_values <- labelled_values(layout$title_cells) %>%
     mutate(variable = vapply(label, function(l) match_heading(l)$variable, character(1))) %>%
     filter(!is.na(variable)) %>% distinct(variable, .keep_all = TRUE)
-  
+
   # Names written anywhere in the sheet, used later for records without a name.
   name_variable <- variable_for("observer_name")
   name_columns <- recognised$column[recognised$variable %in% name_variable]
   names_in_sheet <- unique(c(na.omit(as.vector(grid[data_rows, name_columns])),
                              title_values$value[title_values$variable %in% name_variable]))
-  
+
   rows_used <- data_rows[keep_row]
   records <- list()
   for (observation in observations) {
@@ -1098,6 +1108,7 @@ sheet_to_records <- function(grid, file_label, sheet_name) {
 }
 
 # presence_meaning() reads presence answers, where counts above zero mean yes.
+
 presence_meaning <- function(values) {
   tidy <- tidy_text(values)
   number <- as_number(values)
@@ -1132,6 +1143,7 @@ if (anyNA(collection_method_of_path)) {
 }
 
 # Identical copies of a file are read once.
+
 fingerprints <- tools::md5sum(file_list)
 copy_of <- match(fingerprints, fingerprints)
 for (i in which(copy_of != seq_along(file_list))) {
@@ -1150,6 +1162,7 @@ collection_method_of_path <- collection_method_of_path[keep_file]
 
 # Records are linked to their file by its name, so two different files may not
 # share a name.
+
 repeated_names <- unique(basename(file_list)[duplicated(basename(file_list))])
 if (length(repeated_names) > 0) {
   stop("Different files share these names; please rename one of each: ",
@@ -1305,7 +1318,6 @@ date_variable <- variable_for("date")
 # files_dated_from_photographs (Section 1). The first run of eight digits that
 # forms a valid date (YYYYMMDD) in a photograph name is used; every replaced
 # date is logged in value_problems.csv with its original value.
-
 photo_date_variables <- na.omit(c(variable_for("photo"), variable_for("photo_2")))
 date_from_photograph <- function(references) {
   digits <- str_match(coalesce(references, ""), "(?<!\\d)(\\d{4})(\\d{2})(\\d{2})\\d{6,}")
@@ -1467,8 +1479,29 @@ for (variable in dictionary$variable_name[!is.na(dictionary$plausible_max)]) {
   }
 }
 
+# The two crown diameters are put in order: the first is always the longer
+# (or the only) diameter and the second the shorter one, because sources
+# differ in which diameter they record first (north-south, east-west, longest
+# or shortest). A second diameter recorded without a first becomes the first.
+# Each change is logged in value_problems.csv.
+crown_1_var <- variable_for("crown_1"); crown_2_var <- variable_for("crown_2")
+if (!is.na(crown_1_var) && !is.na(crown_2_var)) {
+  first_value  <- records[[crown_1_var]]
+  second_value <- records[[crown_2_var]]
+  swap <- which(!is.na(first_value) & !is.na(second_value) & second_value > first_value)
+  move <- which(is.na(first_value) & !is.na(second_value))
+  log_values(crown_2_var, swap, "second crown diameter longer than the first; the two were swapped")
+  log_values(crown_2_var, move, "second crown diameter recorded without a first; moved to the first")
+  records[[crown_1_var]][swap] <- second_value[swap]
+  records[[crown_2_var]][swap] <- first_value[swap]
+  records[[crown_1_var]][move] <- second_value[move]
+  records[[crown_2_var]][move] <- NA
+  message("Crown diameters put in order: ", length(swap), " records swapped, ", length(move),
+          " second diameters moved to the first")
+}
 
-# 13. Coordinates ----
+
+# Coordinates ------------------------------------------------------------------
 
 lat_var <- variable_for("latitude"); lon_var <- variable_for("longitude")
 position_var <- variable_for("position"); country_var <- variable_for("country")
@@ -1494,6 +1527,7 @@ names(countries_named) <- names(workbook_text)
 
 # share_inside() gives the share of points on land in Africa or in the named
 # countries.
+
 points_of <- function(lat, lon) st_as_sf(tibble(x = lon, y = lat), coords = c("x", "y"), crs = 4326)
 area_cache <- list()
 share_inside <- function(lat, lon, countries = character()) {
@@ -1515,6 +1549,7 @@ position_text  <- if (!is.na(position_var)) records[[position_var]] else rep(NA_
 lat_number <- as_number(latitude_text); lon_number <- as_number(longitude_text)
 
 # Numbers above 1,000 are UTM eastings and northings.
+
 is_grid <- !is.na(lat_number) & !is.na(lon_number) & pmax(abs(lat_number), abs(lon_number)) > 1000
 latitude <- rep(NA_real_, nrow(records)); longitude <- latitude
 written_as <- rep(NA_character_, nrow(records)); coordinate_note <- written_as
@@ -1529,20 +1564,24 @@ if (length(from_position) > 0) {
   latitude[from_position] <- whole$latitude; longitude[from_position] <- whole$longitude
   written_as[from_position] <- whole$written_as; coordinate_note[from_position] <- whole$note
 }
+
 # Record the decimal places of each position as written, before conversion.
+
 decimals_written <- function(number_text) {
   # Spreadsheet storage noise beyond the 12th significant digit is ignored.
   long <- !is.na(number_text) & nchar(coalesce(str_extract(number_text, "(?<=[.,])\\d+$"), "")) > 9
   number_text[long] <- sub("\\.?0+$", "", formatC(signif(as.numeric(sub(",", ".", number_text[long])), 12),
-                                                  format = "f", digits = 12, drop0trailing = FALSE))
+                                                     format = "f", digits = 12, drop0trailing = FALSE))
   d <- nchar(str_extract(number_text, "(?<=[.,])\\d+$"))
   ifelse(is.na(number_text), NA_integer_, ifelse(is.na(d), 0L, as.integer(d)))
 }
 equivalent_decimals <- function(text, style, whole_position = FALSE) {
+  
   # Numbers in scientific notation are written out before counting.
+  
   scientific <- !is.na(text) & str_detect(text, "(?i)^\\s*-?[0-9]*[.,]?[0-9]+e[-+]?[0-9]+\\s*$")
   text[scientific] <- sub("\\.?0+$", "", formatC(signif(as.numeric(sub(",", ".", text[scientific])), 12),
-                                                 format = "f", digits = 12))
+                                                   format = "f", digits = 12))
   numbers <- str_extract_all(coalesce(text, ""), "\\d+(?:[.,]\\d+)?")
   index <- ifelse(str_detect(coalesce(style, ""), "seconds"), 3L,
                   ifelse(str_detect(coalesce(style, ""), "minutes|NMEA"), 2L, 1L))
@@ -1575,6 +1614,7 @@ latitude[impossible] <- NA; longitude[impossible] <- NA
 
 # Swapped or unsigned coordinates are corrected when the corrected reading puts
 # the trees in the named country.
+
 for (key in unique(sheet_key)) {
   rows <- which(sheet_key == key & !is.na(latitude) & !is_grid)
   if (length(rows) == 0) next
@@ -1607,6 +1647,7 @@ coordinate_note <- str_remove(coordinate_note, "^NA; ")
 
 # Grid zones come from the file, the setting above, or the zone that puts the
 # trees in the named country.
+
 reference <- which(!is.na(latitude))
 for (key in unique(sheet_key[is_grid])) {
   rows <- which(sheet_key == key & is_grid)
@@ -1662,12 +1703,14 @@ for (key in unique(sheet_key[is_grid])) {
 }
 
 # Half a coordinate pair is removed.
+
 half_pair <- xor(is.na(latitude), is.na(longitude))
 coordinate_note[half_pair] <- paste0(coalesce(coordinate_note[half_pair], "only one coordinate could be read"),
                                      "; the pair was left empty")
 latitude[half_pair] <- NA; longitude[half_pair] <- NA
 
 # A tree far from the rest of a compact plot is treated as a typing error.
+
 for (key in unique(sheet_key)) {
   rows <- which(sheet_key == key & !is.na(latitude))
   if (length(rows) < 10) next
@@ -1691,11 +1734,6 @@ records$coordinate_decimals <- ifelse(is.na(latitude), NA_integer_, coordinate_d
 
 
 # Records of one tree
-# Records of one tree share their position, elevation, species and setting.
-# A tree is identified by its file, sheet, section and identifier, because a
-# file holding several plots often numbers the trees of each plot from 1.
-# Only in the files listed in files_with_trees_shared_across_sheets (Section
-# 1) is a tree matched across the sheets of its file.
 
 tree_var <- variable_for("tree_id")
 shared_details <- list(c(lat_var, lon_var), variable_for("elevation"), variable_for("species"),
@@ -1729,8 +1767,6 @@ for (group in shared_details) {
 
 
 # Species and tree type
-# The species comes from a species column, the tree type, the file or the
-# default set above.
 
 species_var <- variable_for("species"); type_var <- variable_for("tree_type")
 records$species_source <- ifelse(!is.na(records[[species_var]]), "recorded", NA_character_)
@@ -1741,6 +1777,7 @@ is_baobab_observation <- records$observation_kind %in% "baobab"
 is_other_observation <- records$observation_kind %in% "non-baobab"
 
 # A tree whose recorded type is non-baobab is never given a default species.
+
 recorded_non_baobab <- str_detect(coalesce(tidy_text(records[[type_var]]), ""), "\\bnon")
 
 fill <- is.na(records[[species_var]]) & is_baobab_observation
@@ -1764,7 +1801,7 @@ records[[type_var]] <- case_when(
   TRUE ~ NA_character_)
 
 
-# Observer names
+# Observer names----------------------------------------------------------------
 # Names come from a name column, then an e-mail address, then the sheet or
 # file.
 
@@ -1775,6 +1812,7 @@ records$observer_name_source <- ifelse(is_blank(raw_names), NA_character_, "reco
 
 # standardise_name() removes digits, notes, titles and trailing codes from a
 # name.
+
 standardise_name <- function(x) {
   x <- str_remove_all(x, "\\(.*?\\)|\\[.*?\\]|[0-9.,]+$|\\d")
   x <- str_remove_all(x, "(?i)\\b(dr|prof|mr|mrs|ms|phd|msc)\\b\\.?")
@@ -1794,6 +1832,7 @@ standardise_name <- function(x) {
 split_people <- function(x) str_trim(unlist(str_split(x, "\\s*(;|,|&|/|\\band\\b|\\n)\\s*")))
 
 # Test submissions are removed.
+
 is_test <- !is_blank(raw_names) & str_detect(str_to_lower(raw_names), "\\btest(ing)?\\b")
 if (any(is_test)) {
   add_log("value_log", tibble(variable_name = name_var, record_number = records$record_number[is_test],
@@ -1812,6 +1851,7 @@ people <- lapply(people, function(p) p[!is.na(p) & p != ""])
 people[is_test] <- list(character())
 
 # Two names written together are split when both are known elsewhere.
+
 known_once <- unique(unlist(people))
 split_joined <- function(p) {
   unlist(lapply(p, function(n) {
@@ -1827,8 +1867,9 @@ split_joined <- function(p) {
 people <- lapply(people, split_joined)
 
 # Optional table of name corrections.
+
 corrections <- if (file.exists(name_corrections_file)) read_csv(name_corrections_file, col_types = cols(.default = "c"),
-                                                                progress = FALSE) else tibble(name_as_recorded = character(), corrected_name = character())
+                                                              progress = FALSE) else tibble(name_as_recorded = character(), corrected_name = character())
 corrections <- corrections %>% filter(!is.na(name_as_recorded))
 apply_corrections <- function(p) {
   hit <- match(tidy_text(p), tidy_text(standardise_name(corrections$name_as_recorded)))
@@ -1837,11 +1878,14 @@ apply_corrections <- function(p) {
 people <- lapply(people, apply_corrections)
 
 # Spelling variants of one person's name are given the most frequent spelling.
+
 name_counts <- sort(table(unlist(people)), decreasing = TRUE)
 all_names <- names(name_counts)
 name_words <- function(n) { w <- str_split(coalesce(tidy_text(n), ""), " ")[[1]]; w[w != ""] }
+
 # first_and_last() returns the first and last words of a name, ignoring
 # initials.
+
 first_and_last <- function(n) {
   w <- name_words(n); w <- w[nchar(w) > 1]
   if (length(w) == 0) return(c(NA_character_, NA_character_))
@@ -1896,6 +1940,7 @@ records[[name_var]] <- vapply(people, function(p) if (length(p) == 0) NA_charact
 records[[name_var]][records[[name_var]] == ""] <- NA
 
 # Fill missing names from the same e-mail address elsewhere.
+
 if (!is.na(email_var)) {
   pairs <- records %>% filter(!is.na(.data[[email_var]]), !is.na(.data[[name_var]])) %>%
     count(email = .data[[email_var]], person = .data[[name_var]]) %>% group_by(email) %>%
@@ -1935,8 +1980,9 @@ name_review <- tibble(name_as_recorded = raw_names, name_written = records[[name
 records <- records[!is_test, ]
 removed_test_submissions <- sum(is_test)
 
-# Dead trees ----
+# Dead trees -------------------------------------------------------------------
 # Records that mention "Dead baobab" in any field are removed.
+
 original_rows <- original_values[match(records$record_number, original_values$record_number), ]
 text_variables <- intersect(dictionary$variable_name[dictionary$kind %in% c("text", "presence", "yes_no")],
                             names(original_rows))
@@ -1956,7 +2002,7 @@ records <- records[!remove_dead, ]
 message("Records removed as dead trees: ", sum(remove_dead))
 
 
-# Duplicates
+# Duplicates--------------------------------------------------------------------
 # The same tree on several sheets is merged, and identical records are kept
 # once.
 
@@ -1966,8 +2012,6 @@ filled_count <- rowSums(!is.na(as.data.frame(records[output_variables])))
 position_key <- ifelse(is.na(records[[lat_var]]), NA,
                        paste(records$source_file, round(records[[lat_var]], 5), round(records[[lon_var]], 5)))
 
-# agree() is TRUE when two records never disagree on a variable (numbers within
-# 1%).
 agree <- function(i, j) {
   for (v in compare_variables) {
     x <- records[[v]][i]; y <- records[[v]][j]
@@ -2009,7 +2053,7 @@ if (any(identical_rows)) {
 }
 
 
-# Saving the results
+# Saving the results------------------------------------------------------------
 
 provenance <- c("species_source", "observer_name_source", "coordinate_format", "coordinate_note", "coordinate_decimals",
                 "data_collection_method", "source_file", "source_sheet", "source_row", "source_section",

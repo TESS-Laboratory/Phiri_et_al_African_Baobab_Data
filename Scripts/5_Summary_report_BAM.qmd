@@ -31,14 +31,6 @@ params:
 #| label: setup
 
 # 5_Summary_report_BAM.qmd
-#
-# Baobabs in Africa Mapped (BAM), step 5 of 5. Reports the numbers quoted in
-# the Data Overview and draws Figure 2 of the manuscript (map, tree sizes and
-# the most frequent non-baobab species) to the Nature Portfolio figure
-# specifications used by Scientific Data, plus a map for the project web page.
-# Figure 3 is drawn by 4_Environmental_covariates.R and shown here. Every
-# number is written to manuscript_overview_numbers.csv, and the document stops
-# if any of its inputs comes from an earlier run than the public data file.
 
 
 # Packages
@@ -53,8 +45,6 @@ if (length(missing_packages) > 0) {
        call. = FALSE)
 }
 
-# scales is loaded before readr, so that readr's col_factor() takes precedence
-# over the scales function of the same name.
 suppressPackageStartupMessages({
   library(scales)             # axis labels
   library(knitr)              # tables and figures in this report
@@ -72,9 +62,7 @@ suppressPackageStartupMessages({
   library(sf)                 # maps
 })
 
-# Figure settings (Nature Portfolio guide): widths of 89 or 183 mm, height of
-# at most 170 mm, Arial or Helvetica text of 5-7 pt, 8 pt bold panel labels,
-# lines of 0.25-1 pt.
+# Figures
 
 double_column_mm      <- 183
 maximum_height_mm     <- 170
@@ -106,28 +94,26 @@ tree_type_labels  <- c("baobab" = "Baobab", "non-baobab" = "Non-baobab", "not re
 
 # The map uses the Africa Albers equal-area conic projection, so that areas
 # are not distorted.
+
 map_projection <- "ESRI:102022"
 
-# Inset of Figure 2a: the densest cluster of records, unless a centre is given
-# here as c(longitude, latitude). The inset shows this many degrees either
-# side of its centre, and its extent is boxed on the main map.
+# Inset of Figure 2a: 
+
 inset_centre_degrees     <- NULL
 inset_half_width_degrees <- 0.75
 
-# Line type of the two lines that join the box on the main map to the inset.
+inset_shift_north_degrees <- 0.25
+
 inset_connector_linetype <- "dotted"
 
 number_of_species_shown <- 15
 
-# Source files of the project-team surveys at Kremetart and Mapungubwe, used
-# to report the share of non-baobab records they hold; leave empty to skip.
 project_team_survey_files <- c()
 ```
 
 ```{r}
 #| label: read-data
 
-# pipeline_paths.csv is written by step 1 in the folder of this document.
 if (!file.exists("pipeline_paths.csv")) {
   stop("pipeline_paths.csv was not found next to this document. Run 1_Harmonise_tree_data.R first.",
        call. = FALSE)
@@ -135,8 +121,6 @@ if (!file.exists("pipeline_paths.csv")) {
 pipeline_paths <- read_csv("pipeline_paths.csv", col_types = cols(.default = col_character()),
                            na = character(), progress = FALSE)
 
-# pipeline_value() returns one path from pipeline_paths.csv, where every path
-# of the pipeline is set by 1_Harmonise_tree_data.R.
 pipeline_value <- function(name) {
   value <- pipeline_paths$value[pipeline_paths$name == name]
   if (length(value) == 0) stop(name, " is missing from pipeline_paths.csv. Run 1_Harmonise_tree_data.R again.",
@@ -145,6 +129,7 @@ pipeline_value <- function(name) {
 }
 
 # Input files and folders
+
 public_data_file           <- pipeline_value("public_data_file")            # written by 2_QAQC_BAM_Data.qmd
 dictionary_file            <- pipeline_value("dictionary_file")             # BAM_variable_dictionary.csv
 qaqc_results_folder        <- pipeline_value("qaqc_results_folder")         # record counts and completeness
@@ -153,6 +138,7 @@ environment_results_folder <- pipeline_value("environment_results_folder")  # 4_
 
 # Output folder: Figure 2, the web-page map and the overview numbers are
 # written here; Figure 3 is read from it.
+
 figures_folder <- pipeline_value("figures_folder")
 
 if (!identical(params$public_data_file, "")) public_data_file <- params$public_data_file
@@ -164,6 +150,7 @@ if (!file.exists(public_data_file)) {
 
 # Variables are used by dictionary role, so they can be renamed in the
 # dictionary.
+
 dictionary <- read_csv(dictionary_file, col_types = cols(.default = col_character()), progress = FALSE)
 dictionary_roles <- dictionary[, c("variable_name", "role")]
 rename_to_roles <- function(table) {
@@ -171,8 +158,8 @@ rename_to_roles <- function(table) {
   names(table)[hit] <- dictionary_roles$role[match(names(table)[hit], dictionary_roles$variable_name)]
   table
 }
-# The files used are printed in the R console (standard error stream, which
-# rendering does not hide).
+
+
 cat("\nFiles used by 5_Summary_report_BAM.qmd:",
     "\n  public data file:     ", public_data_file,
     "\n  dictionary:           ", dictionary_file,
@@ -195,8 +182,8 @@ if (length(missing_variables) > 0) {
        paste(missing_variables, collapse = ", "), call. = FALSE)
 }
 
-# Every table read here must come from the same run as the public data file;
-# otherwise the figures and the numbers in the text would disagree.
+
+
 stop_if_stale <- function(condition, problem, remedy) {
   if (isTRUE(condition)) stop(problem, " Run ", remedy, " again before rendering this report.", call. = FALSE)
 }
@@ -219,8 +206,8 @@ stop_if_stale(any(values_now != as.integer(variable_summary$values_in_public_fil
 
 dir.create(figures_folder, recursive = TRUE, showWarnings = FALSE)
 
-# Circumference is converted to metres; canopy area is an ellipse from the two
-# perpendicular crown diameters.
+
+
 tree_data <- public_data %>%
   transmute(
     record_id,
@@ -424,7 +411,7 @@ note_number("Most frequent non-baobab species", paste(head(species_counts$name, 
 
 ```{r}
 #| label: fig-distribution-size
-#| fig-cap: !expr paste0("Distribution, size and species of the trees in the BAM public dataset. **a**, Locations of tree observations (Africa Albers equal-area projection); baobabs are drawn on top of non-baobab trees, and the inset enlarges the boxed area, which holds the densest cluster of records; dotted lines join the box to the inset. **b**–**d**, Numbers of trees by stem circumference (**b**), tree height (**c**) and canopy area (**d**), calculated as an ellipse from the two perpendicular crown diameters; circumference and canopy area are on logarithmic axes. n gives the number of trees in each panel; trees whose type was not recorded are not shown in **b**–**d**. **e**, The ", number_of_species_shown, " most frequently recorded non-baobab species, by accepted name in World Flora Online.")
+#| fig-cap: !expr paste0("Distribution, size and species of the trees in the BAM public dataset. **a**, Locations of tree observations (Africa Albers equal-area projection); baobabs are drawn on top of non-baobab trees, and the inset enlarges the area around the box, which holds the densest cluster of records; dotted lines join the box to the inset. **b**–**d**, Numbers of trees by stem circumference (**b**), tree height (**c**) and canopy area (**d**), calculated as an ellipse from the longer and the shorter crown diameter; heights are in 1 m bins, because most were estimated to the nearest metre; circumference and canopy area are on logarithmic axes. n gives the number of trees in each panel; trees whose type was not recorded are not shown in **b**–**d**. **e**, The ", number_of_species_shown, " most frequently recorded non-baobab species, by accepted name in World Flora Online.")
 #| fig-width: 7.205
 #| fig-height: 6.693
 #| out-width: "100%"
@@ -438,12 +425,15 @@ world_countries <- suppressMessages(suppressWarnings(
           xmin = -45, xmax = 80, ymin = -55, ymax = 55)))
 map_countries   <- filter(world_countries, continent == "Africa")
 
+# Baobabs are drawn last, so that they are not hidden by non-baobab trees.
+
 tree_points <- tree_data %>%
   filter(!is.na(latitude), !is.na(longitude)) %>%
   arrange(tree_type == "baobab") %>%
   st_as_sf(coords = c("longitude", "latitude"), crs = 4326, remove = FALSE)
 
-# The map frame is mainland Africa
+# The map frame is mainland Africa and Madagascar; small outlying islands do
+# not set it. It widens only if a tree lies outside.
 
 minimum_land_area_sq_degrees <- 1
 africa_land_parts <- st_cast(st_geometry(map_countries), "POLYGON")
@@ -459,6 +449,7 @@ map_extent <- c(xmin = min(africa_frame[["xmin"]], points_frame[["xmin"]]) - map
 
 # Coordinates are written as plain text so the degree sign prints on every
 # system.
+
 format_longitude <- function(degrees) {
   paste0(abs(degrees), "\u00b0", ifelse(degrees > 0, "E", ifelse(degrees < 0, "W", "")))
 }
@@ -468,7 +459,6 @@ format_latitude <- function(degrees) {
 
 # box_in_degrees() returns a rectangle in longitude and latitude with many
 # vertices, so that it keeps its shape when projected.
-
 box_in_degrees <- function(xmin, xmax, ymin, ymax, vertices_per_side = 50) {
   x <- c(seq(xmin, xmax, length.out = vertices_per_side), rep(xmax, vertices_per_side),
          seq(xmax, xmin, length.out = vertices_per_side), rep(xmin, vertices_per_side))
@@ -485,7 +475,6 @@ map_limits <- projected_limits(box_in_degrees(map_extent[["xmin"]], map_extent[[
 
 # The inset is centred on the densest 1-degree cell of records, unless a
 # centre is set in inset_centre_degrees.
-
 if (is.null(inset_centre_degrees)) {
   cell <- paste(floor(tree_points$longitude), floor(tree_points$latitude))
   densest <- names(which.max(table(cell)))
@@ -496,13 +485,17 @@ inset_box <- box_in_degrees(inset_centre_degrees[1] - inset_half_width_degrees,
                             inset_centre_degrees[1] + inset_half_width_degrees,
                             inset_centre_degrees[2] - inset_half_width_degrees,
                             inset_centre_degrees[2] + inset_half_width_degrees)
-inset_limits <- projected_limits(inset_box)
+
+inset_view_box <- box_in_degrees(inset_centre_degrees[1] - inset_half_width_degrees,
+                                 inset_centre_degrees[1] + inset_half_width_degrees,
+                                 inset_centre_degrees[2] - inset_half_width_degrees + inset_shift_north_degrees,
+                                 inset_centre_degrees[2] + inset_half_width_degrees + inset_shift_north_degrees)
+inset_limits <- projected_limits(inset_view_box)
 records_in_inset <- sum(lengths(st_intersects(tree_points, inset_box)) > 0)
 note_number("Records inside the inset of Figure 2a", records_in_inset)
 
 # The inset is placed by fractions of the map panel (left, bottom, right,
-# top). Because the map has no expansion, these fractions convert directly to
-# projected map coordinates.
+# top). 
 
 inset_position <- c(left = 0.02, bottom = 0.03, right = 0.40, top = 0.43)
 inset_corners <- c(xmin = map_limits$x[1] + inset_position[["left"]]   * diff(map_limits$x),
@@ -525,9 +518,7 @@ box_corners <- list(bottom_left  = box_corner_points[1, c("X", "Y")],
                     bottom_right = box_corner_points[3, c("X", "Y")],
                     top_right    = box_corner_points[4, c("X", "Y")])
 
-# connector_lines() joins the facing sides of the box and the inset: the
-# right side of the inset to the left side of the box when the box lies to
-# the right, and so on. Each line runs between matching corners.
+# connector_lines() joins the facing sides of the box and the inset
 
 connector_lines <- function(box, inset) {
   box_x <- range(sapply(box, `[`, 1)); box_y <- range(sapply(box, `[`, 2))
@@ -580,22 +571,22 @@ panel_inset <- ggplot() +
   theme(panel.background = element_rect(fill = "#eef3f8", colour = NA),
         panel.border = element_rect(fill = NA, colour = "black", linewidth = line_width(standard_line_pt)))
 
-# The inset sits in the South Atlantic, at the lower left of the map.
+
 map_with_inset <- panel_map +
   inset_element(panel_inset, left = inset_position[["left"]], bottom = inset_position[["bottom"]],
                 right = inset_position[["right"]], top = inset_position[["top"]], align_to = "panel",
                 ignore_tag = TRUE)
 
 # histogram_panel() draws the number of trees by one measurement, for baobab
-# and non-baobab trees, so that the larger number of baobab records and any
-# rounding of the values remain visible.
+# and non-baobab trees
 
-histogram_panel <- function(variable, x_label, tag, log_scale = FALSE, binwidth = NULL, bins = 40) {
+histogram_panel <- function(variable, x_label, tag, log_scale = FALSE, binwidth = NULL, bins = 40,
+                            boundary = NULL) {
   data <- filter(typed_trees, !is.na(.data[[variable]]))
   if (log_scale) data <- filter(data, .data[[variable]] > 0)
   panel <- ggplot(data, aes(x = .data[[variable]], fill = tree_type)) +
     geom_histogram(position = "identity", alpha = 0.65, colour = NA,
-                   binwidth = binwidth, bins = if (is.null(binwidth)) bins else NULL) +
+                   binwidth = binwidth, bins = if (is.null(binwidth)) bins else NULL, boundary = boundary) +
     labs(x = x_label, y = "Trees", subtitle = sample_size_label(typed_trees, variable), tag = tag) +
     scale_tree_fill +
     scale_y_continuous(labels = scales::label_comma(), expand = expansion(mult = c(0, 0.05))) +
@@ -607,7 +598,8 @@ histogram_panel <- function(variable, x_label, tag, log_scale = FALSE, binwidth 
 }
 
 panel_circumference <- histogram_panel("circumference_m", "Stem circumference (m)", "b", log_scale = TRUE)
-panel_height        <- histogram_panel("height_m", "Tree height (m)", "c", binwidth = 0.5)
+
+panel_height        <- histogram_panel("height_m", "Tree height (m)", "c", binwidth = 1, boundary = 0.5)
 panel_canopy        <- histogram_panel("canopy_area_m2", expression("Canopy area (m"^2*")"), "d", log_scale = TRUE)
 
 panel_species <- ggplot(species_shown, aes(x = records, y = fct_reorder(name, records))) +
@@ -619,7 +611,7 @@ panel_species <- ggplot(species_shown, aes(x = records, y = fct_reorder(name, re
   theme(axis.text.y = element_text(face = "italic"),
         axis.ticks.y = element_blank())
 
-# The map 
+# The map fills the upper left, the histograms are stacked on its right
 
 figure_distribution_size <- ((map_with_inset | (panel_circumference / panel_height / panel_canopy)) +
                                plot_layout(widths = c(2.1, 1))) /
@@ -636,6 +628,7 @@ figure_distribution_size
 #| label: map-for-webpage
 
 # Transparent map of the observations for the project web page; saved, not shown.
+
 africa_outline <- st_union(map_countries)
 map_for_webpage <- ggplot() +
   geom_sf(data = map_countries, colour = "grey60", fill = "grey95", linewidth = 0.2) +
@@ -656,11 +649,8 @@ ggsave(file.path(figures_folder, "webpage_map.png"), map_for_webpage,
 # Reads the outputs of 4_Environmental_covariates.R so that the figure and the
 # numbers quoted beside it come from the same run.
 
-# PDF keeps the figure as vector graphics in the PDF report; PNG is used for
-# Word or HTML output.
 environment_figure_extension <- if (knitr::is_latex_output()) "pdf" else "png"
 
-# File names written by 4_Environmental_covariates.R (Sections 11 and 12).
 environment_figure_file <- file.path(figures_folder,
                                      paste0("figure_3_environment.", environment_figure_extension))
 covariates_file <- file.path(environment_results_folder, "baobab_environmental_covariates.csv")
@@ -669,30 +659,36 @@ for (needed_file in c(covariates_file, environment_figure_file)) {
   stop_if_stale(!file.exists(needed_file), paste(basename(needed_file), "was not found."),
                 "4_Environmental_covariates.R")
 }
-# Covariates or a figure older than the public file come from an earlier
-# version of the data.
+
 stop_if_stale(file.mtime(covariates_file) < file.mtime(public_data_file),
               "The environmental covariates are older than the public data file.", "4_Environmental_covariates.R")
 stop_if_stale(file.mtime(environment_figure_file) < file.mtime(covariates_file),
               "Figure 3 is older than the environmental covariates.", "4_Environmental_covariates.R")
 
-# One row per unique baobab location; their records must add up to the
-# baobab records of the public file.
 covariates <- read_csv(covariates_file, show_col_types = FALSE, progress = FALSE)
 stop_if_stale(sum(covariates$records) != sum(tree_data$tree_type == "baobab" & !is.na(tree_data$latitude)),
               "The covariate file does not hold the baobab records of the public data file.",
               "4_Environmental_covariates.R")
 
-# Figure 3 and this summary describe the baobabs, not the locations: each
-# location's row is repeated once for each baobab recorded at it, so that
-# baobabs sharing a location share its values.
 baobab_covariates   <- uncount(covariates, records, .remove = FALSE)
 baobabs_in_figure_3 <- nrow(baobab_covariates)
 number_of_locations <- nrow(covariates)
 semi_arid_share     <- round(100 * mean(baobab_covariates$aridity_class == "Semi-arid", na.rm = TRUE))
 protected_share     <- round(100 * mean(baobab_covariates$in_protected_area, na.rm = TRUE))
 
-# The aridity index has no unit, so it is written without one.
+texture_shares <- baobab_covariates %>%
+  filter(!is.na(texture_class)) %>%
+  count(texture_class, sort = TRUE) %>%
+  mutate(percent = round(100 * n / sum(n)))
+texture_split_text <- if (nrow(texture_shares) >= 2) {
+  paste0("; the baobabs are split between ", tolower(texture_shares$texture_class[1]), " (",
+         texture_shares$percent[1], "%) and ", tolower(texture_shares$texture_class[2]), " (",
+         texture_shares$percent[2], "%)")
+} else ""
+for (k in seq_len(min(2, nrow(texture_shares)))) {
+  note_number(paste0("Baobabs on ", tolower(texture_shares$texture_class[k]), " (%)"), texture_shares$percent[k])
+}
+
 aridity_quartiles <- quartiles_of(baobab_covariates$aridity_index)
 aridity_text <- sprintf("%.2f (IQR %.2f–%.2f)", aridity_quartiles[["median"]], aridity_quartiles[["lower"]],
                         aridity_quartiles[["upper"]])
@@ -715,7 +711,7 @@ for (measure in c("precipitation_mm", "temperature_c", "aridity_index", "slope_d
 
 ```{r}
 #| label: fig-environment
-#| fig-cap: !expr paste0("Environmental conditions of the baobabs in the BAM public dataset (n = ", format_count(baobabs_in_figure_3), " baobabs at ", format_count(number_of_locations), " unique locations; baobabs that share a location share its values). **a**, Aridity index; **b**, slope; **c**, topsoil (0–20 cm) texture of each baobab on the USDA soil texture triangle, with the share of baobabs given for classes holding at least 5% of them; **d**, mean annual precipitation; **e**, mean annual air temperature; **f**, share of baobabs inside and outside protected areas, overall and for each country, with the number of baobabs (n).")
+#| fig-cap: !expr paste0("Environmental conditions of the baobabs in the BAM public dataset (n = ", format_count(baobabs_in_figure_3), " baobabs at ", format_count(number_of_locations), " unique locations; baobabs that share a location share its values). **a**, Aridity index; **b**, slope; **c**, mean annual precipitation; **d**, mean annual air temperature; **e**, topsoil (0–20 cm) texture of each baobab on the USDA soil texture triangle, shaded by the number of baobabs in each 1% cell of the triangle to show how concentrated they are, with the share of baobabs given for classes holding at least 5% of them", texture_split_text, "; **f**, share of baobabs inside and outside protected areas, overall and for each country, with the number of baobabs (n).")
 #| out-width: "100%"
 #| fig-pos: "htbp"
 
@@ -725,8 +721,6 @@ knitr::include_graphics(environment_figure_file)
 ```{r}
 #| label: try-data
 
-# Reads the outputs of 3_TRY_comparison_check.R, which compares TRY with the
-# public file, so that the numbers quoted come from the same run.
 try_summary_file   <- file.path(try_results_folder, "try_cross_check_summary.csv")
 try_duplicate_file <- file.path(try_results_folder, "try_bam_duplicate_check.csv")
 for (needed_file in c(try_summary_file, try_duplicate_file)) {
@@ -738,9 +732,18 @@ try_value <- function(measure) {
   value <- try_summary$value[try_summary$measure == measure]
   if (length(value) == 0) NA_character_ else value[1]
 }
-# A comparison made from another version of the public file is out of date;
-# the public file is identified by its MD5 checksum.
-stop_if_stale(!identical(unname(tools::md5sum(public_data_file)), try_value("Public data file MD5 checksum")),
+
+covariate_columns_in_public_file <- c("precipitation_mm", "temperature_c", "pet_mm", "aridity_index",
+                                      "aridity_class", "sand_percent", "silt_percent", "clay_percent",
+                                      "texture_class", "slope_degrees", "in_protected_area", "protected_area_name")
+public_file_checksum <- function(path) {
+  table <- readr::read_csv(path, col_types = readr::cols(.default = readr::col_character()),
+                           na = c("", "NA"), progress = FALSE)
+  table <- table[, setdiff(names(table), covariate_columns_in_public_file), drop = FALSE]
+  digest::digest(as.data.frame(table), algo = "md5")
+}
+
+stop_if_stale(!identical(public_file_checksum(public_data_file), try_value("Public data file MD5 checksum")),
               "The TRY comparison was not made from the current public data file.", "3_TRY_comparison_check.R")
 
 try_observations        <- try_value("TRY Adansonia observations")
@@ -748,8 +751,7 @@ try_with_coordinates    <- try_value("TRY Adansonia observations with coordinate
 try_digitata_located    <- try_value("Adansonia digitata observations with coordinates")
 try_probable_duplicates <- try_value("Probable duplicates of BAM records")
 
-# Distance from each georeferenced A. digitata observation in TRY to the
-# nearest BAM baobab, in kilometres.
+
 try_digitata_distances_km <- read_csv(try_duplicate_file, col_types = cols(.default = col_character()),
                                       progress = FALSE) %>%
   filter(str_detect(coalesce(species, ""), fixed("Adansonia digitata")),

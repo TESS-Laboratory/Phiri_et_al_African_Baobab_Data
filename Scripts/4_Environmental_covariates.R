@@ -2,18 +2,17 @@
 # Introduction
 #-------------------------------------------------------------------------------
 
-
 # Extracts, at every unique baobab location in the public data file, mean
 # annual precipitation (CHIRPS), mean annual temperature (ERA5-Land),
 # potential evapotranspiration and the aridity index (TerraClimate), topsoil
 # texture (iSDAsoil), slope (Copernicus DEM GLO-30) and protected-area status
 # (WDPA, cleaned with wdpar). Values are cached, so an interrupted run resumes.
 
+#-------------------------------------------------------------------------------
 
-# 1. Pipeline folder and setup
 
-# rstudioapi is optional: it finds the folder of this script when run in
-# RStudio.
+# Pipeline folder and setup-----------------------------------------------------
+
 if (requireNamespace("rstudioapi", quietly = TRUE)) library(rstudioapi)
 
 script_folders <- c(
@@ -30,8 +29,6 @@ if (length(script_folders) == 0) {
 setwd(script_folders[1])
 pipeline_paths <- utils::read.csv("pipeline_paths.csv", colClasses = "character", na.strings = character())
 
-# pipeline_value() returns one path or setting from pipeline_paths.csv, where
-# every path of the pipeline is set by 1_Harmonise_tree_data.R.
 pipeline_value <- function(name) {
   value <- pipeline_paths$value[pipeline_paths$name == name]
   if (length(value) == 0) stop(name, " is missing from pipeline_paths.csv. Run 1_Harmonise_tree_data.R again.",
@@ -40,11 +37,10 @@ pipeline_value <- function(name) {
 }
 
 # Input files
+
 public_data_file <- pipeline_value("public_data_file")   # public BAM data, written by 2_QAQC_BAM_Data.qmd
 dictionary_file  <- pipeline_value("dictionary_file")    # BAM_variable_dictionary.csv
 
-# Environmental data: download folder, climate period and optional local
-# copies ("" means the data are downloaded).
 environment_data_folder           <- pipeline_value("environment_data_folder")
 climate_period                    <- pipeline_value("climate_period")
 chirps_local_folder               <- pipeline_value("chirps_local_folder")
@@ -56,10 +52,12 @@ dem_local_source                  <- if ("dem_local_source" %in% pipeline_paths$
   pipeline_value("dem_local_source") else ""  # absent from older pipeline_paths.csv files
 
 # Output folders
+
 environment_results_folder <- pipeline_value("environment_results_folder")  # tables and cached values
 figures_folder             <- pipeline_value("figures_folder")              # Figure 3
 
 # Output files
+
 covariates_output     <- file.path(environment_results_folder, "baobab_environmental_covariates.csv")
 covariate_summary_output <- file.path(environment_results_folder, "covariate_summary.csv")
 sources_output        <- file.path(environment_results_folder, "data_sources_used.csv")
@@ -84,21 +82,21 @@ rename_to_roles <- function(table) {
   table
 }
 
-# CHIRPS versions tried, in this order. The manuscript cites version 3.0, so
-# the script stops if it is not available rather than falling back to 2.0
-# without notice; add "2.0" only if the manuscript is changed to match.
+# CHIRPS versions tried, in this order. 
+
 chirps_versions <- c("3.0")
 keep_downloaded_files <- TRUE        # FALSE deletes raster files once extracted
 era5land_margin_degrees <- 0.5       # margin around the locations for ERA5-Land requests
 cds_user <- "ecmwfr"                 # name under which the CDS API key is stored
 
-# iSDAsoil topsoil layers (0-20 cm); "metadata" reads the back-transformation
-# from the iSDAsoil metadata files.
+# iSDAsoil topsoil layers (0-20 cm)
+
 isda_layers <- c(sand = "sand_content", silt = "silt_content", clay = "clay_content")
 isda_base_url <- "https://isdasoil.s3.amazonaws.com/soil_data"
 isda_back_transformation <- "metadata"
 
 # UNEP aridity classes (lower limits of the aridity index).
+
 aridity_classes <- data.frame(
   class = c("Hyper-arid", "Arid", "Semi-arid", "Dry sub-humid", "Humid"),
   lower = c(0, 0.05, 0.2, 0.5, 0.65)
@@ -106,21 +104,14 @@ aridity_classes <- data.frame(
 
 erase_protected_area_overlaps <- FALSE
 
-# Countries with fewer baobabs are not shown separately in Figure 3e; 1
-# shows every country with a baobab, as in the published figure.
 minimum_baobabs_per_country <- 1
 
-# Height of Figure 3 in millimetres (Nature Portfolio maximum: 247 mm). The
-# figure has three rows of two panels.
 figure_3_height_mm <- 215
 
-# In the texture triangle of Figure 3f, a class label also gives the share of
-# baobabs in the class when the share is at least this many per cent. The
-# shares of every class are saved in texture_class_shares.csv.
 texture_share_label_minimum <- 5
 
 
-# 2. Packages 
+# Packages ---------------------------------------------------------------------
 
 required_packages <- c("readr", "dplyr", "tidyr", "stringr", "ggplot2", "patchwork", "scales",
                        "sf", "terra", "rnaturalearth", "rnaturalearthdata", "curl", "jsonlite",
@@ -130,9 +121,7 @@ missing_packages <- required_packages[!vapply(required_packages, requireNamespac
 if (length(missing_packages) > 0) {
   stop("Please install these packages first: ", paste(missing_packages, collapse = ", "), call. = FALSE)
 }
-# curl, jsonlite and scales are loaded before readr, so that readr's
-# parse_date() and col_factor() take precedence over functions of the same
-# names.
+
 suppressPackageStartupMessages({
   library(curl)               # downloads
   library(jsonlite)           # iSDAsoil metadata
@@ -151,10 +140,6 @@ suppressPackageStartupMessages({
   library(terra)              # raster data
 })
 
-# need_package() stops with a clear message if a package needed for one data
-# source (ecmwfr for ERA5-Land, wdpar for protected areas) is not installed;
-# the package is then loaded with library() where it is used.
-
 need_package <- function(package, purpose) {
   if (!requireNamespace(package, quietly = TRUE)) {
     stop("The package ", package, " is needed to ", purpose, ". Please install it: install.packages(\"",
@@ -163,7 +148,7 @@ need_package <- function(package, purpose) {
 }
 
 
-# 3. Helper functions 
+# Helper functions -------------------------------------------------------------
 
 given <- function(value) is.character(value) && length(value) == 1 && !is.na(value) && value != ""
 
@@ -311,8 +296,6 @@ read_cache <- function(name, locations) {
 }
 write_cache <- function(name, table) write_csv(table, cache_path(name), na = "NA")
 
-# read_saved_values() returns a whole cache file, so that sources can be
-# completed piece by piece.
 read_saved_values <- function(name) {
   path <- cache_path(name)
   if (!file.exists(path)) return(NULL)
@@ -320,8 +303,6 @@ read_saved_values <- function(name) {
                                   .default = col_guess()), progress = FALSE)
 }
 
-# as_transformation() accepts only simple arithmetic and exp, expm1, log and
-# log1p.
 as_transformation <- function(expression_text) {
   expression_text <- trimws(gsub("np\\.", "", expression_text))
   if (expression_text %in% c("", "none", "None", "null")) expression_text <- "x"
@@ -380,7 +361,7 @@ record_source <- function(covariate, source, version, note = NA_character_) {
 }
 
 
-# 4. Baobab locations 
+# Baobab locations -------------------------------------------------------------
 
 if (!file.exists(public_data_file)) {
   stop("The public data file was not found: ", public_data_file, ". Render 2_QAQC_BAM_Data.qmd first.",
@@ -405,7 +386,7 @@ years <- climate_period
 period_text <- paste0(min(years), "-", max(years))
 
 
-# 5. Precipitation: CHIRPS monthly totals 
+# Precipitation: CHIRPS monthly totals -----------------------------------------
 
 message("\nPrecipitation (CHIRPS):")
 
@@ -429,8 +410,6 @@ months_to_do <- anti_join(months_needed, complete_months, by = c("year", "month"
 message("  months of ", period_text, " already saved for all ", length(location_keys), " locations: ",
         nrow(months_needed) - nrow(months_to_do), " of ", nrow(months_needed))
 
-# Values saved from another CHIRPS version are never mixed with the version
-# cited in the manuscript.
 saved_version_file <- sub("\\.csv$", "_source.txt", cache_path("chirps_monthly"))
 if (!is.null(saved_chirps) && nrow(saved_chirps) > 0 && !given(chirps_local_folder)) {
   saved_version <- if (file.exists(saved_version_file)) readLines(saved_version_file, warn = FALSE)[1] else
@@ -570,7 +549,7 @@ map_by_location <- chirps_values %>%
   summarise(precipitation_mm = mean(total), .groups = "drop")
 
 
-# 6. Temperature: ERA5-Land monthly 2 m air temperature
+# Temperature: ERA5-Land monthly 2 m air temperature ----
 
 message("\nTemperature (ERA5-Land):")
 era5_values <- read_cache("era5land_temperature", locations)
@@ -669,7 +648,7 @@ if (any(mat_by_location$months < 12 * length(years))) {
 }
 
 
-# 7. Potential evapotranspiration: TerraClimate 
+# Potential evapotranspiration: TerraClimate ----
 
 message("\nPotential evapotranspiration (TerraClimate):")
 
@@ -853,7 +832,7 @@ if (implausible_pet > 0) {
 }
 
 
-# 8. Soil texture: iSDAsoil sand, silt and clay (0-20 cm) 
+# Soil texture: iSDAsoil sand, silt and clay (0-20 cm) ----
 
 message("\nSoil texture (iSDAsoil):")
 soil_values <- read_cache("isdasoil_texture", locations)
@@ -912,7 +891,7 @@ soil_values <- soil_values %>%
   mutate(texture_class = usda_texture_class(sand_percent, silt_percent, clay_percent))
 
 
-# 9. Protected areas: WDPA cleaned with wdpar 
+# Protected areas: WDPA cleaned with wdpar ----
 
 message("\nProtected areas (WDPA):")
 sf_use_s2(FALSE)  # Planar tests are robust to imperfect polygons.
@@ -1082,7 +1061,7 @@ if (is.null(protected_values)) {
 }
 
 
-# 10. Slope: Copernicus DEM GLO-30 
+# Slope: Copernicus DEM GLO-30 ----
 
 message("\nSlope (Copernicus DEM GLO-30):")
 slope_cache_name <- "slope_glo30"
@@ -1157,7 +1136,7 @@ if (is.null(slope_values)) {
 }
 
 
-# 11. Combining and saving the covariates 
+# Combining and saving the covariates ----
 
 covariates <- locations %>%
   select(location_id, latitude = latitude_text, longitude = longitude_text, country, records) %>%
@@ -1171,10 +1150,7 @@ covariates <- locations %>%
          aridity_class = cut(aridity_index, c(aridity_classes$lower, Inf), labels = aridity_classes$class,
                              right = FALSE))
 
-# The covariate file has one row per unique location, with the number of
-# baobabs recorded there (records). Figure 3 and the summary describe the
-# baobabs themselves, so each location's row is repeated once for each baobab
-# recorded at it: baobabs that share a location share its values.
+# The covariate file 
 
 baobab_covariates <- uncount(covariates, records, .remove = FALSE)
 message("Baobabs: ", nrow(baobab_covariates), " at ", nrow(covariates), " unique locations")
@@ -1183,8 +1159,7 @@ continuous <- c(precipitation_mm = "Mean annual precipitation (mm)", temperature
                 pet_mm = "Annual potential evapotranspiration (mm)", aridity_index = "Aridity index (MAP / PET)",
                 slope_degrees = "Slope (degrees)",
                 sand_percent = "Sand (%)", silt_percent = "Silt (%)", clay_percent = "Clay (%)")
-# The summary is calculated over baobabs; the number of unique locations
-# with a value is given beside the number of baobabs.
+
 covariate_summary <- bind_rows(lapply(names(continuous), function(variable) {
   values <- baobab_covariates[[variable]]
   tibble(covariate = continuous[[variable]], baobabs_with_value = sum(!is.na(values)),
@@ -1198,12 +1173,39 @@ covariate_summary <- bind_rows(lapply(names(continuous), function(variable) {
            median = 100 * mean(baobab_covariates$in_protected_area, na.rm = TRUE))) %>%
   mutate(across(c(median, lower_quartile, upper_quartile), ~ round(.x, 3)))
 
+
+public_covariate_columns <- c(precipitation_mm = 1, temperature_c = 2, pet_mm = 1, aridity_index = 3,
+                              aridity_class = NA, sand_percent = 1, silt_percent = 1, clay_percent = 1,
+                              texture_class = NA, slope_degrees = 2, in_protected_area = NA,
+                              protected_area_name = NA)   # decimal places; NA = not rounded
+public_file <- read_csv(public_data_file, col_types = cols(.default = col_character()), na = c("", "NA"),
+                        progress = FALSE)
+public_file <- public_file[, setdiff(names(public_file), names(public_covariate_columns))]
+location_row <- match(paste(public_file$latitude, public_file$longitude),
+                      paste(covariates$latitude, covariates$longitude))
+location_row[!public_file$tree_type %in% "baobab"] <- NA
+for (column in names(public_covariate_columns)) {
+  values <- covariates[[column]][location_row]
+  decimals <- public_covariate_columns[[column]]
+  public_file[[column]] <- if (is.na(decimals)) as.character(values) else
+    ifelse(is.na(values), NA_character_, format(round(values, decimals), nsmall = decimals, trim = TRUE))
+}
+write_excel_csv(public_file, public_data_file, na = "NA")
+# Completeness of each covariate column in the public file (for Table 1).
+covariate_completeness <- tibble(variable = names(public_covariate_columns),
+                                 records_with_value = vapply(names(public_covariate_columns),
+                                                             function(v) sum(!is.na(public_file[[v]])), integer(1)),
+                                 percent_complete = round(100 * records_with_value / nrow(public_file), 1))
+write_excel_csv(covariate_completeness, file.path(environment_results_folder, "covariate_completeness.csv"))
+message("Covariates added to ", basename(public_data_file), " for ", sum(!is.na(location_row)), " baobab records")
+
 write_excel_csv(covariates, covariates_output, na = "NA")
 write_excel_csv(covariate_summary, covariate_summary_output, na = "NA")
 write_excel_csv(sources_used, sources_output, na = "NA")
 
 
-# 12. Figure 3: environment of the baobabs
+# Figure 3: environment of the baobabs
+
 
 text_size_pt <- 7
 small_text_size_pt <- 6
@@ -1233,11 +1235,6 @@ theme_publication <- function() {
           plot.margin = margin(2, 3, 2, 2, unit = "mm"))
 }
 format_number <- function(x) trimws(format(round(x), big.mark = ","))
-
-# histogram_panel() draws the number of baobabs by one variable in
-# 40 bins. The bins are set to run exactly from the lowest to the highest
-# value, and the x-axis has no padding, so the axis ends where the first and
-# last bins end.
 
 histogram_panel <- function(variable, x_label, bins = 40) {
   values <- baobab_covariates[[variable]][!is.na(baobab_covariates[[variable]])]
@@ -1270,8 +1267,6 @@ protected_table <- bind_rows(
   mutate(category = paste0(group, " (n = ", format_number(n), ")"),
          category = factor(category, levels = rev(category)))
 
-# Each bar is split into the shares inside and outside protected areas, which
-# add up to 100%. "Inside" is the last level, so it is drawn from zero.
 protected_long <- protected_table %>%
   transmute(category, Inside = percent, Outside = 100 - percent) %>%
   pivot_longer(c(Inside, Outside), names_to = "status", values_to = "percent") %>%
@@ -1290,24 +1285,9 @@ panel_protected <- ggplot(protected_long, aes(x = percent, y = category, fill = 
   theme(axis.ticks.y = element_blank(), plot.title.position = "plot",
         legend.position = "top", legend.margin = margin(0, 0, 0, 0))
 
-# Panel f: the USDA soil texture triangle. Each baobab is placed by the
-# topsoil sand, silt and clay content of its location, over the twelve USDA
-# texture classes.
-# The triangle is drawn with ggplot2 alone, so that it combines with the
-# other panels; no ternary-plot package is needed.
-
-# texture_xy() converts sand, silt and clay (%) into plotting positions. The
-# conventional orientation is used: 100% sand at the lower left, 100% silt at
-# the lower right and 100% clay at the top. Clay is read on the left side,
-# silt on the right side and sand along the base.
-
 texture_xy <- function(clay, silt) {
   tibble(x = silt + clay / 2, y = clay * sqrt(3) / 2)
 }
-
-# Corners of the twelve USDA texture classes, as (clay, silt) in per cent;
-# sand is 100 - clay - silt. These follow the class rules of
-# usda_texture_class() above.
 
 texture_class_corners <- tribble(
   ~class,            ~clay,  ~silt,
@@ -1331,10 +1311,6 @@ texture_class_corners <- tribble(
 texture_class_outlines <- bind_cols(texture_class_corners, texture_xy(texture_class_corners$clay,
                                                                       texture_class_corners$silt))
 
-# Label positions (clay, silt) inside each class; the loamy sand label is
-# turned to follow its narrow band. The check below stops the script if a
-# label position falls outside its class.
-
 texture_class_labels <- tribble(
   ~class,            ~text,                ~clay, ~silt, ~angle,
   "Sand",            "Sand",                   3,     4,      0,
@@ -1354,8 +1330,6 @@ stopifnot(identical(usda_texture_class(100 - texture_class_labels$clay - texture
                                        texture_class_labels$silt, texture_class_labels$clay),
                     texture_class_labels$class))
 
-# Share of baobabs in each class, saved for every class and added to the
-# label of the larger classes.
 location_texture <- baobab_covariates %>%
   filter(!is.na(sand_percent), !is.na(silt_percent), !is.na(clay_percent)) %>%
   mutate(total = sand_percent + silt_percent + clay_percent,
@@ -1375,6 +1349,20 @@ texture_class_labels <- texture_class_labels %>%
   bind_cols(texture_xy(.$clay, .$silt))
 location_points <- bind_cols(location_texture, texture_xy(location_texture$clay, location_texture$silt))
 
+
+texture_cells <- location_texture %>%
+  mutate(clay = round(clay), silt = round(silt)) %>%
+  count(clay, silt, name = "baobabs") %>%
+  arrange(baobabs)
+texture_cells <- bind_cols(texture_cells, texture_xy(texture_cells$clay, texture_cells$silt))
+density_breaks <- c(1, 3, 10, 30, 100, 300, 1000, 3000)
+density_breaks <- density_breaks[density_breaks <= max(c(texture_cells$baobabs, 1))]
+
+inside_legend <- if (utils::packageVersion("ggplot2") >= "3.5.0") {
+  theme(legend.position = "inside", legend.position.inside = c(0.88, 0.80))
+} else {
+  theme(legend.position = c(0.88, 0.80))
+}
 
 haloed_text <- function(data, size, halo = 0.45, ...) {
   shifts <- tibble(angle = seq(0, 315, by = 45)) %>%
@@ -1408,6 +1396,7 @@ side_ticks <- bind_rows(
          label_x = x + label_offset * dx, label_y = y + label_offset * dy)
 triangle_outline <- texture_xy(c(0, 0, 100, 0), c(0, 100, 0, 0))
 
+
 side_midpoints <- texture_xy(c(0, 50, 50), c(50, 0, 50))
 outward  <- tibble(nx = c(0, -sqrt(3) / 2, sqrt(3) / 2), ny = c(-1, 0.5, 0.5))
 increase <- tibble(ux = c(-1, 0.5, 0.5), uy = c(0, sqrt(3) / 2, -sqrt(3) / 2))
@@ -1427,8 +1416,11 @@ label_size <- 5 / ggplot2::.pt   # 5 pt
 panel_texture <- ggplot() +
   geom_polygon(data = texture_class_outlines, aes(x = x, y = y, group = class),
                fill = "white", colour = "grey55", linewidth = line_width(0.35)) +
-  geom_point(data = location_points, aes(x = x, y = y), colour = baobab_colour,
-             size = 0.5, alpha = 0.35, stroke = 0) +
+  geom_point(data = texture_cells, aes(x = x, y = y, colour = baobabs), size = 0.9, stroke = 0, shape = 16) +
+  scale_colour_gradient(name = "Baobabs per\n1% cell", low = "#c7dcf5", high = "#0b2f63", trans = "log10",
+                        breaks = density_breaks, labels = scales::label_comma(),
+                        guide = guide_colourbar(barwidth = unit(2, "mm"), barheight = unit(14, "mm"),
+                                                ticks.colour = "white")) +
   geom_path(data = triangle_outline, aes(x = x, y = y), linewidth = line_width(0.5), colour = "black") +
   haloed_text(texture_class_labels, size = label_size, family = figure_font, lineheight = 0.9) +
   geom_segment(data = side_ticks, aes(x = x, y = y, xend = xend, yend = yend),
@@ -1440,36 +1432,38 @@ panel_texture <- ggplot() +
   geom_segment(data = side_arrows, aes(x = x, y = y, xend = xend, yend = yend),
                arrow = arrow(length = unit(1.2, "mm"), type = "closed"),
                linewidth = line_width(0.5), colour = "black") +
+  
+  
   annotate("text", x = -12, y = 94, hjust = 0, vjust = 1, family = figure_font, lineheight = 1,
            size = small_text_size_pt / ggplot2::.pt, colour = "black",
            label = paste0("Topsoil (0–20 cm)\nn = ", format_number(nrow(location_points)), " baobabs")) +
   coord_equal(xlim = c(-13, 113), ylim = c(-18, 96), expand = FALSE, clip = "off") +
   theme_void(base_size = text_size_pt, base_family = figure_font) +
   theme(plot.tag = element_text(size = 8, face = "bold", colour = "black"),
-        plot.margin = margin(2, 3, 2, 2, unit = "mm"))
+        plot.margin = margin(2, 3, 2, 2, unit = "mm"),
+        legend.title = element_text(size = 5, colour = "black", lineheight = 0.9),
+        legend.text = element_text(size = 5, colour = "black"),
+        legend.background = element_blank()) +
+  inside_legend
 
-
-# aridity (a), slope (b), topsoil texture (c), precipitation (d),
-# temperature (e) and protected areas (f).
 
 free_if_available <- function(panel) {
   if (exists("free", envir = asNamespace("patchwork"))) patchwork::free(panel) else panel
 }
 
-# figure 3
-
 figure_3_panels <- list(
   panel_aridity       + labs(tag = "a"),
   panel_slope         + labs(tag = "b"),
-  panel_texture       + labs(tag = "c"),
-  panel_precipitation + labs(tag = "d"),
+  panel_precipitation + labs(tag = "c"),
+  panel_temperature   + labs(tag = "d"),
   free_if_available(panel_protected + labs(tag = "f")),
-  panel_temperature   + labs(tag = "e"))
-# patchwork:: is written out because terra, loaded later, has its own area().
+  panel_texture       + labs(tag = "e"))
+
+
 figure_3_cells <- c(patchwork::area(1, 1), patchwork::area(1, 2),   # a, b
                     patchwork::area(2, 1), patchwork::area(2, 2),   # c, d
                     patchwork::area(3, 2), patchwork::area(3, 1))   # f (right), e (left)
-figure_3 <- patchwork::wrap_plots(figure_3_panels, design = figure_3_cells, heights = c(1, 1.4, 1.3))
+figure_3 <- patchwork::wrap_plots(figure_3_panels, design = figure_3_cells, heights = c(1, 1, 1.5))
 
 figure_file <- figure_output_stem
 ggsave(paste0(figure_file, ".pdf"), figure_3, width = 183, height = figure_3_height_mm, units = "mm",

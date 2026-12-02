@@ -37,7 +37,6 @@ The Baobab in Africa Mapped (BAM) project aims to create an open-source, communi
 |------|-------------|
 | *BAM_data_for_public.csv* | Cleaned dataset for public release. |
 | *BAM_variable_dictionary.csv* | Defines each variable, its unit or permitted values and its quality-control limits. |
-| *baobab_environmental_covariates.csv* | Contains environmental covariates for each unique baobab location. |
 | *photographs_for_public* | Contains phographs for baobabs and non-baobab trees. |
 | *crowdsourced_data_collection_protocols* | Data collection guidelines for the crowdsource campaigns. |
 

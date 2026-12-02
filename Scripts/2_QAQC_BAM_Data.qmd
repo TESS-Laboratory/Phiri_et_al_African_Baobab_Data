@@ -32,11 +32,8 @@ params:
 ```{r}
 #| label: setup
 
-# 2_QAQC_BAM_Data.qmd
+# 2_QAQC_BAM_Data.qmd-----------------------------------------------------------
 
-# Baobabs in Africa Mapped (BAM), step 2 of 5: quality assurance and quality
-# control (QA/QC) and the public data file.
-#
 # Checks the harmonised dataset against BAM_variable_dictionary.csv (data
 # types, coordinates, study region, measurements, dates, species and observer
 # names), removes records that fail the inclusion rules, removes the records
@@ -44,8 +41,7 @@ params:
 # this PDF. Run after 1_Harmonise_tree_data.R and before
 # 3_TRY_comparison_check.R.
 
-
-# Packages
+# Packages----------------------------------------------------------------------
 
 required_packages <- c("readr", "readxl", "dplyr", "purrr", "stringr", "tibble",
                        "tidyr","sf", "rnaturalearth", "rnaturalearthdata", "knitr",
@@ -58,10 +54,7 @@ if (length(missing_packages) > 0) {
        call. = FALSE)
 }
 
-# data.table and WorldFlora are needed only for species matching (Step 9),
-# so they are loaded if installed. They and flextable are loaded before dplyr
-# and purrr, so that dplyr's first(), last() and between() and purrr's
-# compose() and transpose() take precedence over functions of the same names.
+
 suppressPackageStartupMessages({
   if (requireNamespace("data.table", quietly = TRUE)) library(data.table)  # reading the WFO backbone
   if (requireNamespace("WorldFlora", quietly = TRUE)) library(WorldFlora)  # matching species names
@@ -82,10 +75,7 @@ suppressPackageStartupMessages({
   library(rnaturalearthdata)  # data used by rnaturalearth
 })
 
-# QA/QC setup
-
-# Variables are named by their dictionary role or name, so renaming a
-# variable in the dictionary needs no change here.
+# QA/QC setup-------------------------------------------------------------------
 
 coordinate_decimal_places       <- 5     # decimal places written in the public file
 minimum_recorded_decimal_places <- 4     # fewer decimals as recorded = imprecise position
@@ -94,50 +84,43 @@ include_african_islands         <- FALSE # FALSE keeps mainland Africa only
 coastal_tolerance_km            <- 5     # positions at sea this close count as on land
 require_coordinates_in_public_file <- TRUE
 
-# Stem measurements (dictionary roles). They are counted in the reports; a
-# stem measurement is not required for a record to be published.
+# Stem measurements (dictionary roles).
+
 stem_measurement_roles <- c("circumference", "circumference_2", "dbh", "dbh_2")
 
 # A record enters the public file only if it is positively identified as an
-# observation of a tree: a value for at least one of these attributes of a
-# tree (dictionary roles), or a species name recorded by the observer. GPS
-# track points, transect waypoints and plot coordinates hold none of them.
-# floral_traits (flower measurements such as stigma or petal diameter) is
-# withheld from the public file; it serves only as evidence here.
+# observation of a tree
+
 tree_evidence_roles <- c("circumference", "circumference_2", "dbh", "dbh_2", "height", "crown_1",
                          "crown_2", "multiple_stems", "planted", "tree_status", "tree_health",
                          "leaves", "flowers", "fruit", "elephant_damage", "bark_harvesting",
                          "leaf_harvesting", "mould", "photo", "photo_2", "floral_traits")
 
-# Species sources (written by step 1 in source_species) that show that the
-# observer named the tree. Species assigned by step 1 from the file name or a
-# default setting are not evidence of a tree.
+# Species sources 
+
 species_sources_counting_as_evidence <- c("recorded", "recorded as the baobab of a paired form")
 
 # Source files in which every record is a tree recorded for its location only
-# (for example, non-baobab trees mapped without measurements). Their records
-# are kept without other evidence; all other checks still apply to them.
+
 files_recording_tree_locations <- c("Kremetart_negative_trees.csv")
 
-# GPX layers that hold GPS track and route points rather than trees; their
-# records are removed whatever they hold. Waypoints are kept if they show
-# evidence of a tree.
+# GPX layers that hold GPS track and route points rather than trees
+
 gps_track_layers <- c("track_points", "route_points", "tracks", "routes")
 
-# Duplicate screening. Records of different source files or sheets with the
-# same tree type, within this distance of each other, with stem
-# circumferences within this proportion of the larger and with compatible
-# dates, are treated as versions of one observation.
+# Duplicate screening
+
 near_duplicate_metres                  <- 10
 near_duplicate_circumference_tolerance <- 0.10
 
 # Numeric limits are read from the dictionary columns qc_error_below,
 # qc_error_at_or_below, qc_error_above and qc_warning_above.
 # Accepted answers for variables marked "source-defined" in the dictionary.
+
 controlled_vocabularies <- list()
 
-# A failed error limit on these measurements removes the record; for other
-# variables only the value is emptied.
+# A failed error limit on these measurements removes the record
+
 roles_removing_record <- c("circumference", "circumference_2", "dbh", "dbh_2", "height", "crown_1", "crown_2")
 
 # Answers that report no elephant damage, or none known (compared in lower
@@ -149,15 +132,16 @@ no_damage_answers <- c("none", "no", "0", "absent", "no damage", "no visible dam
 # (Loxodonta africana) and forest (L. cyclotis) elephants. Presence codes 1-3
 # are extant, probably extant and possibly extant. Damage reported further
 # than elephant_range_buffer_km from these ranges is left empty and flagged;
-# the record is kept. The folder and Red List version are set in step 1.
-# The check stops if the range of any listed species is missing.
+# the record is kept. 
+
 elephant_species         <- c("Loxodonta africana", "Loxodonta cyclotis")
 elephant_presence_codes  <- c(1, 2, 3)
 elephant_range_buffer_km <- 100
 
 # TRUE stops this document if the elephant ranges or the Red List version
 # are missing, so that a public file is never written without the check.
-# FALSE runs without the check (for test runs only).
+# FALSE runs without the check 
+
 require_elephant_check <- TRUE
 
 # Polygons with crossing edges (found in the IUCN data) are repaired in an
@@ -165,30 +149,26 @@ require_elephant_check <- TRUE
 # measured on the sphere, which is exact; if the spherical engine refuses a
 # repaired polygon, they are measured in this projection instead, which is
 # exact from the centre and within about 8% at the edges of Africa.
+
 elephant_check_crs <- "+proj=aeqd +lat_0=0 +lon_0=20 +datum=WGS84 +units=m"
 
-# Species whose records are removed from the public file, together with their
-# photographs, because their location or photograph would expose them to
-# illegal harvesting. The names are listed in the manuscript.
+# Species whose records are removed from the public file
+
 sensitive_species <- c("Warburgia salutaris")
 
 # Ranks accepted as a species-level identification.
+
 species_level_ranks <- c("species", "subspecies", "variety", "form")
 
 # TRUE shows a name only where the observer answered "yes" to being named;
 # any other answer ("no", "unknown" or blank) shows "Anonymous".
+
 withhold_names_answered_no <- TRUE
 anonymous_label <- "Anonymous"
 
 # Variables (names or roles) withheld from the public file in addition to
-# e-mail addresses. "species" is the species as recorded; the public file
-# carries the accepted WFO name instead. The tree identifier is withheld
-# because contributors reuse identifiers such as "1" or "T1" across files; it
-# is kept in the internal files for the duplicate checks. DBH is withheld
-# because a circumference is calculated from it where none was measured (Step
-# 6), so the public file gives one stem size for every tree.
-# Floral trait measurements are used only as evidence of a tree observation
-# (Step 10), so they are withheld too, whatever the dictionary says.
+# e-mail addresses. 
+
 withheld_from_public_file <- c("feature_id", "tree_id", "tree_status", "tree_health",
                                "public_access", "species", "dbh", "dbh_2", "floral_traits")
 
@@ -196,29 +176,34 @@ source_column_prefix   <- "source_"
 
 # TRUE publishes the source columns; they are always kept in the internal
 # reports.
+
 publish_source_columns <- FALSE
 
 record_id_prefix <- "BAM"
 
 # Decimal places kept for measured values, by dictionary role. Elevation is
 # kept to the nearest metre, the precision of handheld GPS receivers.
+
 decimal_places_by_role <- c(elevation = 0)
 
 # Free-text comment variables (roles or names). Typing errors are corrected
 # with data/input_tables/comment_corrections.csv.
+
 comment_roles <- c("comments", "observation_comments")
 
 # Spelling check of comments with the hunspell package (optional). Flagged
 # words are listed for review; they are not changed.
+
 check_comment_spelling <- TRUE
 spelling_dictionary    <- "en_GB"
 words_accepted_in_comments <- c("baobab", "baobabs", "Adansonia", "DBH", "GPS", "termite", "termites")
 
 # Decimal places of a circumference calculated from DBH.
+
 calculated_circumference_decimals <- 1
 
-# Descriptions and units of the standard variables, by dictionary role. A
-# variable_description column and the units in the dictionary take precedence.
+# Descriptions and units of the standard variables, by dictionary role. 
+
 standard_descriptions <- tribble(
   ~role,             ~unit,             ~description,
   "feature_id",      NA,                "Identifier of the feature in the contributor's file (not published).",
@@ -229,17 +214,17 @@ standard_descriptions <- tribble(
   "consent",         NA,                "Whether the observer agreed to be named publicly (not published).",
   "tree_type",       NA,                "Whether the tree is a baobab or another species (baobab/non-baobab).",
   "species",         NA,                "Species name as recorded by the observer (not published).",
-  "latitude",        "decimal degrees", "Latitude of the tree (WGS 84).",
-  "longitude",       "decimal degrees", "Longitude of the tree (WGS 84).",
+  "latitude",        "decimal degrees", "Latitude of the tree.",
+  "longitude",       "decimal degrees", "Longitude of the tree.",
   "elevation",       "m",               "Elevation of the tree above sea level from the observer's GNSS receiver, to the nearest metre.",
   "multiple_stems",  NA,                "Whether the tree has two or more stems below breast height (yes/no).",
   "circumference",   "cm",              "Circumference of the first or only stem at breast height (1.3 m).",
   "circumference_2", "cm",              "Circumference of the second stem at breast height, for trees forked below 1.3 m.",
   "dbh",             "cm",              "Diameter of the first stem at breast height (not published; used to calculate circumference).",
   "dbh_2",           "cm",              "Diameter of the second stem at breast height (not published; used to calculate circumference).",
-  "height",          "m",               "Height of the tree.",
-  "crown_1",         "m",               "First crown diameter: north-south where recorded, otherwise the longest or first diameter recorded.",
-  "crown_2",         "m",               "Second crown diameter, perpendicular to the first: east-west where recorded, otherwise the shorter one.",
+  "height",          "m",               "Height of the tree, as recorded; usually estimated to the nearest metre.",
+  "crown_1",         "m",               "Longer crown diameter, or the only one recorded (the two recorded diameters were put in order during harmonisation).",
+  "crown_2",         "m",               "Shorter crown diameter, perpendicular to the first.",
   "planted",         NA,                "Whether the tree was planted, watered or tended by people (yes/no/unknown).",
   "tree_status",     NA,                "Whether the tree was alive or dead when recorded (not published).",
   "tree_health",     NA,                "Condition of the tree, as recorded by the observer (not published).",
@@ -256,23 +241,19 @@ standard_descriptions <- tribble(
   "country",         NA,                "Country as recorded by the observer (not published).",
   "position",        NA,                "Position as recorded, before conversion to decimal degrees (not published).",
   "site_setting",    NA,                "Setting of the tree, such as village, field, roadside, grazing land or conservation area, as recorded.",
-  "comments",        NA,                "Observer's comments, with typing errors corrected and e-mail addresses removed."
+  "comments",        NA,                "Observer's comments."
 )
 
-# Word tables follow the Scientific Data style and the numbering of the
-# manuscript: Table 1 defines the variables (Data Records) and Table 3 counts
-# the records removed and flagged (Technical Validation).
 variable_table_number     <- 1
-data_quality_table_number <- 3
+data_quality_table_number <- 2
 
-# Variables derived in this document; in_public sets whether each is published.
 derived_variables <- tribble(
   ~variable_name,           ~in_public, ~description,
-  "record_id",              "yes",      "Identifier of the record, derived from its source file, sheet, row and column group; stable between releases.",
+  "record_id",              "yes",      "Identifier of the record: BAM- followed by the first 10 characters of the MD5 hash of the source file name, sheet, row and column group of the record. It stays the same between releases while the source file, its sheet and the record's row are unchanged; renaming the file or reordering its rows gives new identifiers.",
   "circumference_source",   "no",       "Whether the stem circumferences were measured or calculated from the recorded diameter at breast height (DBH) as pi x DBH; kept in the internal file qaqc_record_flags.csv.",
   "country",                "yes",      "Country in which the tree lies, from Natural Earth country boundaries (1:50 million).",
   "accepted_species_name",  "yes",      "Accepted scientific name in World Flora Online (A. digitata for every baobab); empty where no exact species-level match was found.",
-  "data_collection_method", "yes",      "How the record was collected: crowdsourced under the BAM protocol, or contributed from an existing dataset.",
+  "data_collection_method", "yes",      "Identifier of the dataset the record comes from: BAM for records crowdsourced under the BAM protocol, or Existing for contributed datasets, followed by the place and year of the survey (for example, BAM_Kremetart_2026 or Existing_Bahiti_2026). Records with the same identifier come from the same survey.",
   "taxonomic_status",       "no",       "Status of the matched name in the WFO backbone.",
   "family",                 "no",       "Plant family in the WFO backbone.",
   "wfo_taxon_id",           "no",       "WFO identifier of the accepted name.",
@@ -280,6 +261,7 @@ derived_variables <- tribble(
 )
 
 published_derived_variables <- derived_variables$variable_name[derived_variables$in_public == "yes"]
+
 ```
 
 ```{r}
@@ -439,8 +421,7 @@ confirm <- function(condition, failure_message) {
   if (!isTRUE(condition)) stop("Final verification failed: ", failure_message, call. = FALSE)
 }
 
-# record_corrections() logs every value changed by a correction rule, with the
-# original and corrected values; the log is saved as qaqc_corrections_applied.csv.
+
 correction_log <- list()
 record_corrections <- function(step, record_numbers, variable_name, original_values,
                                corrected_values, rule) {
@@ -452,12 +433,10 @@ record_corrections <- function(step, record_numbers, variable_name, original_val
   invisible(NULL)
 }
 
-# print_to_console() writes to the R console. Rendering hides messages from
-# the PDF, so the standard error stream is used.
+
 print_to_console <- function(...) cat(..., "\n", sep = "", file = stderr())
 
-# read_correction_table() reads a correction list with the two columns named;
-# an absent file gives an empty list.
+
 read_correction_table <- function(path, from_column, to_column) {
   empty <- tibble(!!from_column := character(), !!to_column := character())
   if (!file.exists(path)) return(empty)
@@ -472,8 +451,7 @@ read_correction_table <- function(path, from_column, to_column) {
     distinct(across(all_of(from_column)), .keep_all = TRUE)
 }
 
-# correct_observer_names() replaces each name found in the corrections list.
-# A value naming several people ("A; B") is corrected person by person.
+
 correct_observer_names <- function(values, corrections) {
   lookup <- setNames(corrections$corrected_name, str_to_lower(corrections$name_as_recorded))
   vapply(values, function(value) {
@@ -500,9 +478,7 @@ correct_comment_text <- function(texts, text_as_recorded, corrected_text) {
   })
 }
 
-# save_word_table() saves a table as an editable Word document in the style of
-# Scientific Data: a bold "Table n |" title, rules above and below the column
-# headings and at the foot only, numbers right-aligned, Arial 9 pt on A4.
+
 save_word_table <- function(table_text, table_number, title, footnote, column_widths,
                             right_aligned_columns, path) {
   table_rule  <- officer::fp_border(color = "black", width = 0.75)
@@ -544,8 +520,7 @@ Before this step, all contributor files were combined by the harmonisation scrip
 ```{r}
 #| label: check-inputs
 
-# Input paths
-# pipeline_paths.csv is written by step 1 in the folder of this document.
+
 if (!file.exists("pipeline_paths.csv")) {
   stop("pipeline_paths.csv was not found next to this document. Run 1_Harmonise_tree_data.R first.",
        call. = FALSE)
@@ -553,8 +528,6 @@ if (!file.exists("pipeline_paths.csv")) {
 pipeline_paths <- read_csv("pipeline_paths.csv", col_types = cols(.default = col_character()),
                            na = character(), progress = FALSE)
 
-# pipeline_value() returns one path from pipeline_paths.csv, where every path
-# of the pipeline is set by 1_Harmonise_tree_data.R.
 pipeline_value <- function(name) {
   value <- pipeline_paths$value[pipeline_paths$name == name]
   if (length(value) == 0) stop(name, " is missing from pipeline_paths.csv. Run 1_Harmonise_tree_data.R again.",
@@ -563,6 +536,7 @@ pipeline_value <- function(name) {
 }
 
 # Input files
+
 harmonised_dataset_file  <- pipeline_value("harmonised_dataset_file")   # written by 1_Harmonise_tree_data.R
 dictionary_file          <- pipeline_value("dictionary_file")           # BAM_variable_dictionary.csv (scripts folder)
 input_tables_folder      <- pipeline_value("input_tables_folder")       # correction lists
@@ -571,8 +545,10 @@ wfo_backbone_file        <- pipeline_value("wfo_backbone_file")         # WFO cl
 photo_source_folder      <- pipeline_value("photo_source_folder")       # tree photographs
 elephant_range_folder    <- pipeline_value("elephant_range_folder")     # IUCN elephant ranges (never deposited)
 iucn_red_list_version    <- pipeline_value("iucn_red_list_version")     # cited in the manuscript
+bam_protocol_version     <- tryCatch(pipeline_value("bam_protocol_version"), error = function(e) "")
 
 # Output folder and public file
+
 qaqc_results_folder <- pipeline_value("qaqc_results_folder")  # reports and tables of this document
 public_data_file    <- pipeline_value("public_data_file")     # public data file, in public_data/
 
@@ -595,6 +571,7 @@ input_paths <- map(input_paths, ~ str_replace_all(.x, "\\\\", "/"))
 input_paths <- map(input_paths, ~ str_remove(.x, "(?<!:)/+$"))
 
 # Correction lists are kept in the input tables folder, which is not public.
+
 input_paths$name_corrections_file    <- file.path(input_tables_folder, "name_corrections.csv")
 input_paths$comment_corrections_file <- file.path(input_tables_folder, "comment_corrections.csv")
 
@@ -619,6 +596,7 @@ if (!file.exists(input_paths$dictionary_file)) {
 }
 
 # The public file is written to its own folder.
+
 public_data_folder <- file.path(input_paths$results_folder, "public_data")
 dir.create(public_data_folder, recursive = TRUE, showWarnings = FALSE)
 public_file_path <- file.path(public_data_folder, input_paths$public_file_name)
@@ -629,6 +607,7 @@ if (normalizePath(public_file_path, mustWork = FALSE) ==
 }
 
 # The files used are printed in the R console.
+
 print_to_console("\nFiles used by 2_QAQC_BAM_Data.qmd:",
                  "\n  harmonised dataset:   ", input_paths$harmonised_dataset_file,
                  "\n  dictionary:           ", input_paths$dictionary_file,
@@ -646,6 +625,7 @@ print_to_console("\nFiles used by 2_QAQC_BAM_Data.qmd:",
 #| label: read-dictionary
 
 # Variable dictionary
+
 dictionary_raw <- read_as_text(input_paths$dictionary_file)
 names(dictionary_raw) <- to_dictionary_style(names(dictionary_raw))
 if (!"variable_name" %in% names(dictionary_raw)) {
@@ -694,12 +674,14 @@ numeric_rules <- dictionary %>%
 
 # variable_for() returns the variable with a given role, so no variable name is
 # written here.
+
 variable_for <- function(role_name) {
   found <- dictionary$variable_name[dictionary$role %in% role_name]
   if (length(found) >= 1) found[1] else NA_character_
 }
 
 # Variables and roles named in the settings must exist in the dictionary.
+
 stem_measurement_variables <- unname(na.omit(vapply(stem_measurement_roles, variable_for, character(1))))
 tree_evidence_variables    <- unname(na.omit(vapply(tree_evidence_roles, variable_for, character(1))))
 variables_in_settings <- c(names(controlled_vocabularies), withheld_from_public_file, stem_measurement_roles,
@@ -865,8 +847,7 @@ column_review <- tibble(original_name = names(harmonised_data)) %>%
     )
   )
 
-# Columns differing only in format are renamed; columns not in the dictionary
-# are left out.
+
 renamed_columns <- filter(column_review, status == "renamed to dictionary format" |
                             (status == "source column" & !follows_format))
 record_issues("column names", rep(NA, nrow(renamed_columns)), renamed_columns$standard_name,
@@ -889,14 +870,75 @@ record_issues("column names", rep(NA, length(missing_variables)), missing_variab
 source_columns <- column_review$standard_name[column_review$status == "source column"]
 
 # Checks are made on a working copy; the harmonised file is never changed.
+
 working_data <- harmonised_data
 
 # The data collection method recorded by step 1 is published under its own name.
+
 if (!"source_data_collection_method" %in% names(working_data)) {
   stop("The harmonised dataset has no data collection method. Run 1_Harmonise_tree_data.R again.",
        call. = FALSE)
 }
-working_data$data_collection_method <- working_data$source_data_collection_method
+
+# data_collection_method holds a dataset identifier for each source file, so
+# that records from the same survey can be identified as a batch: the BAM
+# protocol version for crowdsourced files (for example "BAM_Kremetart_2026")
+# and "Existing" for contributed datasets (for example "Existing_Bahiti_2026").
+# The identifiers are kept in source_dataset_ids.csv in the input tables
+
+source_dataset_ids_file <- file.path(input_tables_folder, "source_dataset_ids.csv")
+name_words_ignored <- c("data", "the", "and", "of", "in", "for", "all", "versions", "version", "english",
+                        "en", "final", "updated", "edited", "copy", "v1", "v2", "full", "original",
+                        "project", "bam", "baobabs", "baobab", "mapped", "africa", "csv", "xlsx")
+
+suggest_dataset_id <- function(file, method, years) {
+  words <- strsplit(tools::file_path_sans_ext(file), "[^A-Za-z0-9]+")[[1]]
+  words <- words[nzchar(words) & !tolower(words) %in% name_words_ignored & !grepl("^\\d+$", words)]
+  words <- paste0(toupper(substr(words, 1, 1)), substr(words, 2, nchar(words)))
+  prefix <- if (grepl("crowd", tolower(method))) {
+    if (nzchar(bam_protocol_version)) bam_protocol_version else "BAM"
+  } else "Existing"
+  year <- if (any(!is.na(years))) as.character(max(years, na.rm = TRUE)) else "undated"
+  paste(c(prefix, head(words, 3), year), collapse = "_")
+}
+date_variable <- variable_for("date")
+record_years <- if (!is.na(date_variable)) suppressWarnings(as.integer(str_extract(working_data[[date_variable]], "^\\d{4}"))) else
+  rep(NA_integer_, nrow(working_data))
+files_in_data <- working_data %>%
+  mutate(year = record_years) %>%
+  group_by(source_file) %>%
+  summarise(method = first(source_data_collection_method), latest_year = suppressWarnings(max(year, na.rm = TRUE)),
+            .groups = "drop") %>%
+  mutate(latest_year = ifelse(is.finite(latest_year), latest_year, NA))
+saved_ids <- if (file.exists(source_dataset_ids_file)) {
+  read_csv(source_dataset_ids_file, col_types = cols(.default = col_character()), progress = FALSE)
+} else tibble(source_file = character(), dataset_id = character())
+new_files <- files_in_data %>% filter(!source_file %in% saved_ids$source_file)
+if (nrow(new_files) > 0) {
+  suggested <- mapply(suggest_dataset_id, new_files$source_file, new_files$method, new_files$latest_year)
+  
+  taken <- saved_ids$dataset_id
+  for (i in seq_along(suggested)) {
+    base <- suggested[i]; k <- 1
+    while (suggested[i] %in% c(taken, suggested[-i][seq_len(i - 1)])) { k <- k + 1; suggested[i] <- paste0(base, "_", k) }
+  }
+  saved_ids <- bind_rows(saved_ids, tibble(source_file = new_files$source_file, dataset_id = unname(suggested),
+                                           data_collection_method = new_files$method)) %>%
+    arrange(source_file)
+  write_excel_csv(saved_ids, source_dataset_ids_file, na = "")
+  print_to_console("\n", nrow(new_files), " source files were given a suggested dataset identifier in ",
+                   source_dataset_ids_file, "; review and edit them there, then run this document again.")
+}
+if (any(!is_filled(saved_ids$dataset_id[saved_ids$source_file %in% files_in_data$source_file]))) {
+  stop("A source file has an empty dataset_id in ", source_dataset_ids_file, ".", call. = FALSE)
+}
+shared_ids <- saved_ids %>% filter(source_file %in% files_in_data$source_file) %>%
+  count(dataset_id) %>% filter(n > 1)
+if (nrow(shared_ids) > 0) {
+  stop("These dataset identifiers are used for more than one source file in ", source_dataset_ids_file, ": ",
+       paste(shared_ids$dataset_id, collapse = ", "), ". Each source file needs its own identifier.", call. = FALSE)
+}
+working_data$data_collection_method <- saved_ids$dataset_id[match(working_data$source_file, saved_ids$source_file)]
 
 # Extra spaces and line breaks are removed from every value.
 for (column in c(dictionary$variable_name, source_columns)) {
@@ -1013,7 +1055,7 @@ name_corrections <- read_correction_table(input_paths$name_corrections_file, "na
 names_corrected <- 0L
 
 if (!is.na(observer_name_variable)) {
-  # Corrections from name_corrections.csv; each change is logged.
+  
   names_before <- working_data[[observer_name_variable]]
   working_data[[observer_name_variable]] <- correct_observer_names(names_before, name_corrections)
   name_changed <- coalesce(names_before != working_data[[observer_name_variable]], FALSE)
@@ -1024,6 +1066,7 @@ if (!is.na(observer_name_variable)) {
                      working_data[[observer_name_variable]][name_changed], "name_corrections.csv")
 
   # Each person named, in alphabetical order, with the number of records.
+  
   recorded_names <- working_data[[observer_name_variable]]
   people <- unlist(str_split(na.omit(recorded_names[is_filled(recorded_names)]), "\\s*;\\s*"))
   observer_name_review <- tibble(person = people) %>%
@@ -1156,7 +1199,6 @@ record_points <- st_as_sf(tibble(record_number = which(has_position),
 country_index <- map_int(st_intersects(record_points, world_countries),
                          ~ if (length(.x) > 0) .x[1] else NA_integer_)
 
-# Points at sea are given the nearest country within the coastal tolerance.
 at_sea <- which(is.na(country_index))
 if (length(at_sea) > 0) {
   nearest_country <- st_nearest_feature(record_points[at_sea, ], world_countries)
@@ -1201,9 +1243,8 @@ Stem circumference is the stem measurement of the public file. Where a stem was 
 #| label: measurement-checks
 
 # A stem measured only by DBH is given a circumference of pi x DBH; a
-# measured circumference is never replaced. circumference_source records,
-# for each record, whether its circumferences were measured or calculated.
-# It is not published; it is saved in the internal qaqc_record_flags.csv.
+# measured circumference is never replaced. 
+
 stem_sources <- list()
 stem_pairs <- list(one = c(circumference_variable, dbh_variable), two = c(stem_two_variable, dbh_two_variable))
 calculated_circumferences <- 0L
@@ -1262,8 +1303,8 @@ for (rule_index in seq_len(nrow(numeric_rules))) {
   working_data[[variable]] <- values
 }
 
-# Values are rounded to the decimal places set in decimal_places_by_role, so
-# that no value claims more precision than the instrument gives.
+# Values are rounded to the decimal places set in decimal_places_by_role
+
 for (role_name in names(decimal_places_by_role)) {
   variable <- variable_for(role_name)
   if (is.na(variable)) next
@@ -1321,24 +1362,17 @@ Recent elephant damage should be found only where elephants live. Each report of
 ```{r}
 #| label: elephant-checks
 
-# The evidence that a record is a tree (Step 10) uses the answers as recorded,
-# before this check empties any of them.
+
 tree_evidence_values <- working_data[tree_evidence_variables]
 
-# first_value_of() returns the distinct values of the first of the named
-# fields that a table has, joined by "; ", or "" if it has none of them.
 first_value_of <- function(table, field_names) {
   field <- intersect(field_names, names(table))[1]
   if (is.na(field)) return("")
   paste(sort(unique(na.omit(as.character(table[[field]])))), collapse = "; ")
 }
 
-# read_elephant_range() reads the range polygons of the listed species from
-# every GeoPackage or shapefile in a folder, whether the species come in one
-# file or one file per species. The species column is "sci_name" in recent
-# IUCN downloads and "binomial" in older ones. It returns the repaired
-# polygons and a table of what was read from each file, and stops if any
-# listed species has no polygons.
+# read_elephant_range() 
+
 read_elephant_range <- function(folder) {
   files <- list.files(folder, pattern = "\\.(gpkg|shp)$", recursive = TRUE, full.names = TRUE, ignore.case = TRUE)
   if (length(files) == 0) stop("No GeoPackage or shapefile was found in ", folder, call. = FALSE)
@@ -1389,8 +1423,8 @@ read_elephant_range <- function(folder) {
 }
 
 # near_elephant_range() tells, for each point, whether it lies within the
-# buffer distance of a range polygon. It measures on the sphere (s2); if s2
-# refuses a repaired polygon, it measures in the projected system instead.
+# buffer distance of a range polygon. 
+
 near_elephant_range <- function(points, ranges, distance_m) {
   previous_s2 <- sf_use_s2(TRUE)
   on.exit(suppressMessages(sf_use_s2(previous_s2)), add = TRUE)
@@ -1415,8 +1449,6 @@ if (!is.na(elephant_variable)) {
   damage_reported <- is_filled(damage_answer) & !damage_tidy %in% no_damage_answers
   folder_found    <- is_filled(elephant_range_folder) && dir.exists(elephant_range_folder)
 
-  # The check is required unless require_elephant_check is FALSE: a missing
-  # folder or Red List version stops the document here.
   if (require_elephant_check && !folder_found) {
     stop("The elephant range folder was not found (", elephant_range_folder, "). Set elephant_range_folder in ",
          "1_Harmonise_tree_data.R, or set require_elephant_check to FALSE for a test run.", call. = FALSE)
@@ -1425,8 +1457,7 @@ if (!is.na(elephant_variable)) {
     stop("Set iucn_red_list_version in 1_Harmonise_tree_data.R: the Red List version must be cited. ",
          "Set require_elephant_check to FALSE for a test run.", call. = FALSE)
   }
-  # The ranges must never be deposited, so they must not sit in the folder
-  # of the public file.
+  
   if (folder_found && startsWith(normalizePath(elephant_range_folder, winslash = "/"),
                                  normalizePath(public_data_folder, winslash = "/"))) {
     stop("The elephant range folder is inside the public data folder, which is deposited. Move it.", call. = FALSE)
@@ -1482,6 +1513,7 @@ if (is_filled(input_paths$species_corrections_file) && file.exists(input_paths$s
 }
 
 # A correction to an empty name marks the recorded name as unidentifiable.
+
 recorded_species <- working_data[[species_variable]]
 correction_index <- match(tolower(recorded_species), tolower(str_squish(species_corrections$species_name)))
 name_for_matching <- recorded_species
@@ -1497,6 +1529,7 @@ species_review <- tibble()
 
 # find_wfo_backbone_file() accepts the backbone file or the folder that holds
 # it.
+
 find_wfo_backbone_file <- function(path) {
   if (!dir.exists(path)) return(path)
   candidates <- list.files(path, pattern = "^classification\\.(csv|txt)$", ignore.case = TRUE,
@@ -1630,9 +1663,8 @@ is_baobab <- working_data[[tree_type_variable]] %in% "baobab"
 working_data$accepted_species_name[is_baobab] <- "Adansonia digitata"
 
 # Records of sensitive species are removed from the public file with their
-# photographs (Step 10), because a position or a photograph would expose the
-# tree. A record counts as sensitive if its recorded, corrected or accepted
-# name is a listed species or one of its infraspecific taxa.
+# photographs 
+
 is_sensitive <- function(names) {
   names <- tolower(str_squish(coalesce(names, "")))
   Reduce(`|`, lapply(tolower(sensitive_species), function(species) names == species |
@@ -1675,7 +1707,7 @@ record_issues("duplicates", which(empty_record), "(whole record)", NA, "record h
               "error", "record removed")
 
 # Evidence that a record is an observation of a tree, from the values recorded
-# (taken before the elephant damage check of Step 8 emptied any).
+
 evidence_present <- as.data.frame(lapply(tree_evidence_values, is_filled))
 names(evidence_present) <- tree_evidence_variables
 species_source <- column_or_empty("source_species")
@@ -1690,6 +1722,7 @@ has_stem_measurement <- rowSums(as.data.frame(lapply(working_data[stem_measureme
 
 # Removals before duplicate screening, counted once each in this order:
 # coordinates, study region, measurements, tree observation, sensitive species.
+
 missing_position <- is.na(latitude) | is.na(longitude)
 removed_no_position <- !empty_record & require_coordinates_in_public_file & missing_position
 removed_imprecise   <- !empty_record & !removed_no_position & remove_imprecise_positions & imprecise
@@ -1716,9 +1749,8 @@ record_issues("public file", which(removed_sensitive), species_variable, NA,
               paste("record of a sensitive species (", paste(sensitive_species, collapse = ", "), ")"),
               "error", "record and photographs removed")
 
-# How each source fared at the tree-observation check, for review. The
-# records compared are those that reached the check without a stem
-# measurement, the records the earlier stem-measurement rule removed.
+# How each source fared at the tree-observation check, for review. 
+
 floral_trait_variables <- intersect(na.omit(variable_for("floral_traits")), names(evidence_present))
 evidence_kind <- function(rows) {
   kinds <- cbind(
@@ -1760,6 +1792,7 @@ records_without_tree_evidence <- tibble(
 
 # Duplicates are screened only among records that passed those checks, so the
 # copy kept is never one removed for another reason.
+
 passed_checks <- reached_tree_check & !removed_not_tree & !removed_sensitive
 record_text <- do.call(paste, c(lapply(working_data[dictionary_variables],
                                        function(values) coalesce(values, "\u0001")),
@@ -1793,15 +1826,14 @@ candidates <- tibble(
 
 # same_occasion() is TRUE where two dates may be one visit: either date is
 # missing, or one is the other written to a coarser precision.
+
 same_occasion <- function(a, b) !is_filled(a) | !is_filled(b) | startsWith(coalesce(a, ""), coalesce(b, "")) |
   startsWith(coalesce(b, ""), coalesce(a, ""))
-# similar_size() is TRUE where two circumferences differ by no more than the
-# tolerance, as a proportion of the larger.
+
 similar_size <- function(a, b) is.finite(a) & is.finite(b) &
   abs(a - b) <= near_duplicate_circumference_tolerance * pmax(a, b)
 repeated_record <- rep(FALSE, number_of_records)
 
-# Rule 2: the same tree recorded more than once on one date.
 repeated_visit <- candidates %>%
   filter(kept_so_far, !is.na(tree), is_filled(date)) %>%
   group_by(tree, date) %>%
@@ -1816,11 +1848,6 @@ record_issues("duplicates", repeated_visit$record_number, tree_identity_variable
 repeated_record <- repeated_record | seq_len(number_of_records) %in% repeated_visit$record_number
 kept_so_far <- kept_so_far & !repeated_record
 
-# Rule 3: different trees at one position in one file, such as a copied plot
-# centre. Two records are different trees if their identifiers differ, or, on
-# one occasion, if their tree types or stem circumferences differ. Every
-# record at such a position is removed, because the position is not that of
-# the tree; the trees of one row of a paired form are flagged instead.
 position_groups <- candidates %>%
   filter(kept_so_far, !is.na(lat)) %>%
   group_by(source_file, position) %>%
@@ -1852,9 +1879,7 @@ record_issues("duplicates", shared_row_position_records, pair_name, candidates$p
 repeated_record <- repeated_record | seq_len(number_of_records) %in% copied_position_records
 kept_so_far <- kept_so_far & !repeated_record
 
-# Rule 4: the same observation in two or more files: same position (to 5
-# decimal places, about 1 m), same full date and same tree type. Records on
-# different dates are kept as repeat visits.
+
 cross_file_repeat <- candidates %>%
   filter(kept_so_far, !is.na(lat), str_detect(coalesce(day, ""), "^\\d{4}-\\d{2}-\\d{2}$")) %>%
   group_by(position, day, type) %>%
@@ -1870,11 +1895,6 @@ record_issues("duplicates", cross_file_repeat$record_number, pair_name,
 repeated_record <- repeated_record | seq_len(number_of_records) %in% cross_file_repeat$record_number
 kept_so_far <- kept_so_far & !repeated_record
 
-# Rule 5: near-duplicates without an identifier. Records from different files
-# or sheets, of the same tree type, within near_duplicate_metres of each
-# other, with similar circumferences and compatible dates are grouped; the
-# most complete record of each group is kept, and the others are removed
-# unless they come from the same file and sheet as the record kept.
 near_duplicate_records <- integer()
 near_pool <- filter(candidates, kept_so_far, !is.na(lat), is.finite(circumference))
 if (nrow(near_pool) > 1) {
@@ -1889,7 +1909,7 @@ if (nrow(near_pool) > 1) {
            similar_size(near_pool$circumference[a], near_pool$circumference[b]),
            same_occasion(near_pool$day[a], near_pool$day[b]))
   if (nrow(pairs) > 0) {
-    # Records linked by any chain of pairs form one group.
+    
     group_of <- seq_len(nrow(near_pool))
     repeat {
       before <- group_of
@@ -1944,8 +1964,6 @@ if (!file.exists(input_paths$comment_corrections_file)) {
                    "; comments are not corrected.")
 }
 
-# Each listed correction is applied to every comment variable in turn, and the
-# number of comments it changed is counted.
 comment_correction_counts <- comment_corrections %>%
   select(text_as_recorded, corrected_text) %>%
   mutate(comments_corrected = 0L)
@@ -1970,9 +1988,6 @@ for (variable in comment_variables) {
 ```{r}
 #| label: comment-spelling
 
-# Words not recognised by hunspell are listed for review. Words in the
-# accepted list, species names, country names and words containing digits or
-# written in capitals (abbreviations) are not listed.
 comment_spelling_review <- tibble(word = character(), occurrences = integer(), records = integer(),
                                   suggestions = character(), example_comment = character())
 spelling_checked <- FALSE
@@ -2034,7 +2049,7 @@ if (nrow(comment_spelling_review) > 0) {
 
 # Public data file
 
-The public file, `r input_paths$public_file_name`, is saved in its own folder (`public_data`). It contains the record identifier, the dictionary variables in dictionary order, except those withheld (`r paste(dictionary$variable_name[dictionary$withheld & dictionary$kind != "email"], collapse = ", ")` and the email address), followed by the published derived variables in @tbl-derived`r if (publish_source_columns) " and the source columns" else ""`. `r if (!publish_source_columns) "The source columns, which record the file, sheet and row of each record, are not published; they remain in the internal reports." else ""` The tree identifier is withheld, because contributors reuse identifiers such as "1" or "T1" across files; it remains in the internal files, where the duplicate checks use it. DBH is withheld, because a circumference is calculated from it where none was measured (Step 6); calculated circumferences are not marked in the public file. Email addresses are removed: the email variable is withheld, and any email address written inside another value (for example, a comment) is replaced by "\[email address removed\]". Observer names are published only as names from the contributor list (Step 2) and only where the observer answered "yes" to the visibility question; where the answer is "no", "unknown" or blank, observer_name shows "`r anonymous_label`" (Step 3). Only records `r if (include_african_islands) "in Africa" else "on mainland Africa"` are included (Step 5). A record is removed if its latitude or longitude is missing, if it is not positively identified as a tree observation, or if it is a record of a sensitive species, whose photographs are not copied either (Step 10). Duplicates are removed by the five rules of Step 10, among the records that passed every other check. Each record carries its data collection method (`data_collection_method`), the name of the raw-input folder that holds its source file. Observation dates are written as ISO 8601 dates without a time: `YYYY-MM-DD`, or `YYYY-MM` and `YYYY` where the day or month was not recorded. Every empty value is written as NA.
+The public file, `r input_paths$public_file_name`, is saved in its own folder (`public_data`). It contains the record identifier, the dictionary variables in dictionary order, except those withheld (`r paste(dictionary$variable_name[dictionary$withheld & dictionary$kind != "email"], collapse = ", ")` and the email address), followed by the published derived variables in @tbl-derived`r if (publish_source_columns) " and the source columns" else ""`. `r if (!publish_source_columns) "The source columns, which record the file, sheet and row of each record, are not published; they remain in the internal reports." else ""` The tree identifier is withheld, because contributors reuse identifiers such as "1" or "T1" across files; it remains in the internal files, where the duplicate checks use it. DBH is withheld, because a circumference is calculated from it where none was measured (Step 6); calculated circumferences are not marked in the public file. Email addresses are removed: the email variable is withheld, and any email address written inside another value (for example, a comment) is replaced by "\[email address removed\]". Observer names are published only as names from the contributor list (Step 2) and only where the observer answered "yes" to the visibility question; where the answer is "no", "unknown" or blank, observer_name shows "`r anonymous_label`" (Step 3). Only records `r if (include_african_islands) "in Africa" else "on mainland Africa"` are included (Step 5). A record is removed if its latitude or longitude is missing, if it is not positively identified as a tree observation, or if it is a record of a sensitive species, whose photographs are not copied either (Step 10). Duplicates are removed by the five rules of Step 10, among the records that passed every other check. Each record carries, in `data_collection_method`, the dataset identifier of its source file from `source_dataset_ids.csv`: the BAM protocol version (`r if (nzchar(bam_protocol_version)) bam_protocol_version else "not set"`) for crowdsourced files, or "Existing" for contributed datasets, followed by place and year. Observation dates are written as ISO 8601 dates without a time: `YYYY-MM-DD`, or `YYYY-MM` and `YYYY` where the day or month was not recorded. Every empty value is written as NA.
 
 ```{r}
 #| label: tbl-derived
@@ -2047,14 +2062,10 @@ knitr::kable(rename(derived_variables, Variable = variable_name, Published = in_
 ```{r}
 #| label: build-public-file
 
-# Records kept: those that passed every check and were not removed as
-# duplicates (Step 10).
 keep_record <- passed_checks & !duplicate_record & !repeated_record
 
 if (!is.na(observer_name_variable)) working_data[[observer_name_variable]][names_withheld] <- anonymous_label
 
-# Identifiers come from the source file, sheet, row and column group, so they
-# persist across releases.
 identity_columns <- intersect(c("source_file", "source_sheet", "source_row", "source_column_group"), names(working_data))
 source_key <- do.call(paste, c(lapply(working_data[identity_columns], coalesce, ""), sep = "|"))
 source_hash <- unname(vapply(source_key, digest::digest, character(1), algo = "md5", serialize = FALSE))
@@ -2066,8 +2077,6 @@ if (anyDuplicated(working_data$record_id[keep_record]) > 0) {
 # Photographs are copied under names derived from the record identifier;
 # sub-folders are searched too.
 
-# photo_name_key() reduces a photograph reference or path to a lower-case file
-# name without extension.
 photo_name_key <- function(references) {
   cleaned <- vapply(coalesce(references, ""), function(text) {
     tryCatch(utils::URLdecode(text), error = function(e) text)
@@ -2083,8 +2092,7 @@ photo_name_key <- function(references) {
 photo_lookup <- tibble()
 if (is_filled(input_paths$photo_source_folder)) {
   photo_folder_out <- file.path(input_paths$results_folder, "photographs_for_public")
-  # The folder is emptied first, so that no photograph copied by an earlier
-  # run (for example, of a record since removed) remains in it.
+ 
   unlink(photo_folder_out, recursive = TRUE)
   dir.create(photo_folder_out, recursive = TRUE, showWarnings = FALSE)
 
@@ -2095,8 +2103,6 @@ if (is_filled(input_paths$photo_source_folder)) {
           length(photo_files))
   photo_key <- photo_name_key(photo_files)
 
-  # File names found in several sub-folders cannot be matched safely and are
-  # not copied.
   repeated_keys <- unique(photo_key[duplicated(photo_key)])
 
   for (photo_number in seq_along(photograph_variables)) {
@@ -2135,7 +2141,6 @@ record_flags <- current_issues() %>%
 working_data$qaqc_flags <- record_flags$qaqc_flags[match(seq_len(number_of_records),
                                                          record_flags$record_number)]
 
-# All kept records with every column, for the internal reports only.
 kept_records <- working_data[keep_record, ]
 
 public_variables <- dictionary$variable_name[!dictionary$withheld]
@@ -2146,6 +2151,7 @@ public_record_numbers <- which(keep_record)
 
 # Observation dates are published without a time; partial dates keep only the
 # parts recorded (YYYY-MM or YYYY).
+
 public_dataset[[date_variable]] <- str_sub(public_dataset[[date_variable]], 1, 10)
 
 columns_not_published <- c(dictionary$variable_name[dictionary$withheld],
@@ -2153,6 +2159,7 @@ columns_not_published <- c(dictionary$variable_name[dictionary$withheld],
                            if (!publish_source_columns) source_columns)
 
 # E-mail addresses written inside any value are removed.
+
 for (column in public_columns) {
   values <- public_dataset[[column]]
   contains_email <- is_filled(values) & str_detect(values, email_address_pattern)
@@ -2171,6 +2178,7 @@ for (variable in dictionary$variable_name[dictionary$withheld]) {
 
 # Final checks
 # No withheld column is present.
+
 confirm(!any(columns_not_published %in% names(public_dataset)),
         paste("a withheld column is still present:",
               paste(intersect(columns_not_published, names(public_dataset)), collapse = ", ")))
@@ -2196,8 +2204,10 @@ if (require_coordinates_in_public_file) {
   confirm(!any(is.na(public_dataset[[latitude_variable]]) | is.na(public_dataset[[longitude_variable]])),
           "a record has a missing latitude or longitude.")
 }
+
 # No record logged as removed by any check (including every duplicate rule)
 # is in the public file.
+
 removed_by_a_check <- current_issues() %>%
   filter(action_taken %in% c("record removed", "record and photographs removed")) %>%
   pull(record_number)
@@ -2207,8 +2217,7 @@ confirm(!any(public_record_numbers %in% removed_by_a_check),
 # species.
 confirm(all(is_tree_observation[public_record_numbers]), "a public record is not a tree observation.")
 confirm(!any(sensitive_record[public_record_numbers]), "a record of a sensitive species is in the public file.")
-# Every kept circumference has a source in the internal records, and the
-# source is not published.
+
 confirm(all(is_filled(kept_records$circumference_source) ==
               (is_filled(kept_records[[circumference_variable]]) |
                  (if (!is.na(stem_two_variable)) is_filled(kept_records[[stem_two_variable]]) else FALSE))),
@@ -2249,6 +2258,7 @@ if (!is.na(observer_name_variable) && withhold_names_answered_no) {
 #| label: save-outputs
 
 # The full issue log is for internal use only, as it holds original values.
+
 record_identifiers <- tibble(record_number = seq_len(number_of_records),
                              record_id = working_data$record_id) %>%
   bind_cols(harmonised_data[intersect(c(tree_identity_variable, source_columns), names(harmonised_data))])
@@ -2257,9 +2267,8 @@ qaqc_issues <- current_issues() %>%
   relocate(step, record_number, record_id) %>%
   arrange(factor(severity, levels = c("error", "warning", "note")), step, record_number)
 
-# Each variable is described from, in order: the dictionary's
-# variable_description column, the standard description of its role, the
-# dictionary label, or the description of a derived variable.
+# Each variable is described from, in order
+
 dictionary_row <- match(names(public_dataset), dictionary$variable_name)
 role_description <- standard_descriptions$description[match(dictionary$role[dictionary_row],
                                                             standard_descriptions$role)]
@@ -2291,10 +2300,8 @@ if (length(undescribed) > 0) {
           ". Add a variable_description column to the dictionary.", call. = FALSE)
 }
 
-# The variable summary is also saved as a Word table in the Scientific Data
-# style.
-# The table of the manuscript (Data Records) defines every variable; its
-# only figure is the completeness of each, which replaces a separate figure.
+# The variable summary saved
+
 variable_table_text <- variable_summary %>%
   transmute(Variable = variable_name,
             Description = coalesce(variable_description, "\u2014"),
@@ -2303,14 +2310,13 @@ variable_table_text <- variable_summary %>%
 variable_table_footnote <- paste0(
   "Variables in ", input_paths$public_file_name, ", in the order in which they appear. ",
   "Complete (%): percentage of records with a value. Units are given for numeric variables; ",
-  "\u2014, not applicable. Coordinates use the WGS 84 datum. Empty values are written as NA.")
+  "\u2014, not applicable. Coordinates are WGS 84 geographic coordinates (EPSG:4326). Empty values are written as NA.")
 save_word_table(variable_table_text, variable_table_number, paste0("Variables in ", input_paths$public_file_name, "."),
                 variable_table_footnote, column_widths = c(1.8, 3.1, 0.75, 0.75),
                 right_aligned_columns = 4,
                 path = file.path(input_paths$results_folder, "table_variable_summary.docx"))
 
-# Records removed by each rule, each counted once at the first rule it
-# fails (rules applied in the order listed), and records flagged by rule 3.
+
 removals_by_rule <- tibble(
   stage = c("Initial data compilation", rep("Coordinate completeness and precision", 2),
             "Geographic boundary checks", "Measurement plausibility", rep("Tree observation present", 2),
@@ -2328,7 +2334,6 @@ removals_by_rule <- tibble(
               length(copied_position_records), nrow(cross_file_repeat), length(near_duplicate_records),
               length(shared_row_position_records)))
 
-# Every value changed by a correction rule, linked to its record_id.
 corrections_applied <- bind_rows(tibble(step = character(), record_number = integer(),
                                         variable_name = character(), original_value = character(),
                                         corrected_value = character(), rule = character()),
@@ -2337,8 +2342,8 @@ corrections_applied <- bind_rows(tibble(step = character(), record_number = inte
   mutate(in_public_file = if_else(record_number %in% public_record_numbers, "yes", "no")) %>%
   relocate(step, record_number, record_id)
 
-# Manuscript figures are computed from the public file so that text and data
-# agree.
+# Manuscritp figures/numbers
+
 type_counts <- table(factor(public_dataset[[tree_type_variable]], levels = c("baobab", "non-baobab")), useNA = "always")
 public_dates <- na.omit(str_sub(public_dataset[[date_variable]], 1, 10))
 public_dates <- public_dates[str_detect(public_dates, "^\\d{4}")]
@@ -2384,9 +2389,11 @@ manuscript_numbers <- tibble(
 )
 manuscript_numbers$value <- as.character(manuscript_numbers$value)
 
-# Trees in the public file by data collection method and tree type.
+# Trees in the public file by data collection method 
+
 collection_method_counts <- public_dataset %>%
-  mutate(tree_type = coalesce(.data[[tree_type_variable]], "not recorded")) %>%
+  mutate(tree_type = coalesce(.data[[tree_type_variable]], "not recorded"),
+         data_collection_method = kept_records$source_data_collection_method[match(record_id, kept_records$record_id)]) %>%
   count(data_collection_method, tree_type) %>%
   tidyr::pivot_wider(names_from = tree_type, values_from = n, values_fill = 0)
 for (type in c("baobab", "non-baobab")) {
@@ -2415,12 +2422,14 @@ records_by_file <- kept_records %>%
 
 # Flags, taxonomy and provenance are saved for internal review, linked by
 # record_id.
+
 record_flags_internal <- kept_records %>%
   select(record_id, any_of(c(tree_identity_variable, "circumference_source", "qaqc_flags",
                              "accepted_species_name", "taxonomic_status", "family", "wfo_taxon_id")),
          all_of(source_columns))
 
 # write_excel_csv() keeps accented letters correct in Excel.
+
 write_excel_csv(public_dataset, public_file_path, na = "NA")
 write_excel_csv(qaqc_issues, file.path(input_paths$results_folder, "qaqc_issues.csv"), na = "")
 write_excel_csv(record_flags_internal, file.path(input_paths$results_folder, "qaqc_record_flags.csv"), na = "")
@@ -2454,6 +2463,7 @@ if (nrow(photo_lookup) > 0) {
 
 # Records entering and leaving each validation stage. Each removed record is
 # counted once, at the first stage it fails; flagged records are kept.
+
 counts_file <- file.path(dirname(input_paths$harmonised_dataset_file), "harmonisation_counts.csv")
 harmonisation_counts <- if (file.exists(counts_file)) read_as_text(counts_file) else NULL
 count_of <- function(quantity) {
@@ -2534,8 +2544,8 @@ data_quality_footnote <- paste0(
   "Taxonomic harmonisation: records whose recorded species name had no exact species-level match in World Flora ",
   "Online; no records are removed.")
 
-# The table is saved as an editable Word document in the style of Scientific
-# Data.
+# The table is saved as an editable Word document 
+
 save_word_table(data_quality_text, data_quality_table_number, "Records removed and flagged at each processing stage.",
                 data_quality_footnote, column_widths = c(2.4, 0.95, 0.95, 0.95, 0.95),
                 right_aligned_columns = 2:5,

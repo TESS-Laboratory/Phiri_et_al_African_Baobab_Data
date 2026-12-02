@@ -2,18 +2,15 @@
 # Introduction
 # ------------------------------------------------------------------------------
 
-# Compares every Adansonia observation in a TRY release with the baobab
-# records of the public BAM data file written by 2_QAQC_BAM_Data.qmd. A TRY
-# observation within 50 m of a BAM baobab that also agrees in height or
-# contributor is classed as a probable duplicate. The Adansonia rows of the
-# release are saved next to it, so later runs do not read the large file
-# again.
+# Compares every Adansonia observation in a TRY release and checks for an 
+# overlap with the baobab records of the public BAM data file written by 
+# 2_QAQC_BAM_Data.qmd. 
 
-
-# 1. Pipeline folder and paths
+# 1. Pipeline folder and paths--------------------------------------------------
 
 # rstudioapi is optional: it finds the folder of this script when run in
 # RStudio.
+
 if (requireNamespace("rstudioapi", quietly = TRUE)) library(rstudioapi)
 
 script_folders <- c(
@@ -40,21 +37,25 @@ pipeline_value <- function(name) {
 }
 
 # Input files
+
 public_data_file <- pipeline_value("public_data_file")   # public BAM data, written by 2_QAQC_BAM_Data.qmd
 dictionary_file  <- pipeline_value("dictionary_file")    # BAM_variable_dictionary.csv
 try_data_file    <- pipeline_value("try_data_file")      # TRY release (.txt file or its folder)
 
 # Output folders
+
 try_results_folder <- pipeline_value("try_results_folder")   # tables of this script
 
 
 # Output files
+
 try_observations_output <- file.path(try_results_folder, "try_adansonia_observations.csv")
 duplicate_check_output  <- file.path(try_results_folder, "try_bam_duplicate_check.csv")
 trait_coverage_output   <- file.path(try_results_folder, "try_trait_coverage.csv")
 summary_output          <- file.path(try_results_folder, "try_cross_check_summary.csv")
-# Map of the comparison, for checking only; it is not a figure of the
-# manuscript.
+
+# Try map check
+
 figure_output_stem      <- file.path(try_results_folder, "try_bam_locations_check")  # .pdf and .png
 
 message("Files used by 3_TRY_comparison_check.R:",
@@ -64,8 +65,7 @@ message("Files used by 3_TRY_comparison_check.R:",
         "\n  results folder:     ", try_results_folder,
         "\n  figure:             ", figure_output_stem, ".pdf/.png")
 
-# Columns are renamed to their dictionary roles, so variables can be renamed
-# in the dictionary.
+
 dictionary_roles <- utils::read.csv(dictionary_file, colClasses = "character")[, c("variable_name", "role")]
 rename_to_roles <- function(table) {
   hit <- names(table) %in% dictionary_roles$variable_name
@@ -74,17 +74,17 @@ rename_to_roles <- function(table) {
 }
 
 
-# 2. Cross-check settings 
+# Cross-check setup-------------------------------------------------------------
 
 genus_pattern  <- "^Adansonia"
 target_species <- "Adansonia digitata"
 
-# Version of the TRY release, as stated by TRY when the data were released
-# (for example "6.0"); it is reported with the results and cited in the
-# manuscript.
-try_release_version <- ""
+# Version of the TRY release
+
+try_release_version <- "6"
 
 # TRY identifiers of latitude, longitude, altitude and vegetative plant height.
+
 latitude_data_id  <- 59
 longitude_data_id <- 60
 altitude_data_id  <- 61
@@ -92,9 +92,11 @@ height_trait_id   <- 3106
 
 # Original names of map-grid coordinates, which cannot be converted without
 # their zone.
+
 map_grid_names <- c("utm x", "utm y", "utm_x", "utm_y", "easting", "northing")
 
 # TRY ErrorRisk above this value marks a probable outlier.
+
 error_risk_limit <- 4
 
 # Distances for the same tree and the same site; 50 m allows for older GPS
@@ -104,9 +106,11 @@ same_tree_metres <- 50
 same_site_kilometres <- 1
 
 # Heights within this proportion, or 1 m, are taken to agree.
+
 height_tolerance <- 0.10
 
 # BAM variables and the words that identify the matching TRY traits.
+
 trait_matching <- tibble::tribble(
   ~bam_variable,                 ~try_trait_words,
   "height",                      "plant height",
@@ -119,7 +123,7 @@ trait_matching <- tibble::tribble(
 )
 
 
-# 3. Packages and helper functions 
+# Packages and helper functions ------------------------------------------------
 
 required_packages <- c("data.table", "readr", "dplyr", "tidyr", "stringr", "tibble", "ggplot2",
                        "sf", "rnaturalearth", "rnaturalearthdata", "ragg", "systemfonts")
@@ -128,8 +132,7 @@ missing_packages <- required_packages[!vapply(required_packages, requireNamespac
 if (length(missing_packages) > 0) {
   stop("Please install these packages first: ", paste(missing_packages, collapse = ", "), call. = FALSE)
 }
-# data.table is loaded first, so that dplyr's first(), last() and between()
-# take precedence over the data.table functions of the same names.
+
 suppressPackageStartupMessages({
   library(data.table)         # fast reading of the TRY release
   library(readr)              # reading and writing CSV files
@@ -157,12 +160,8 @@ collapse_unique <- function(values) {
 
 given_path <- function(value) is.character(value) && length(value) == 1 && !is.na(value) && value != ""
 
-# TRY coordinates without a standardised value are read from the original
-# text with the same rules as step 1.
 compass_letter_pattern <- "(?<![A-Z])[NSEW](?![A-Z])"
 
-# standardise_coordinate_text() reduces a coordinate to digits, spaces, signs,
-# full stops and compass letters.
 standardise_coordinate_text <- function(text) {
   text <- as.character(text)
   unmarked <- !is.na(text) & Encoding(text) == "unknown" & validUTF8(text)
@@ -192,8 +191,6 @@ standardise_coordinate_text <- function(text) {
   text
 }
 
-# read_single_coordinate() reads one latitude or longitude and notes how it was
-# written.
 read_single_coordinate <- function(text, which_one) {
   answer <- function(value, style, note = NA_character_, compass = NA_character_) {
     list(value = value, style = style, note = note, compass = compass)
@@ -239,7 +236,7 @@ read_single_coordinate <- function(text, which_one) {
                       compass = compass))
       }
     }
-    # Packed degrees, minutes and seconds, such as 223350S.
+    
     if (!is.na(compass) && value > limit && whole_digits %in% c(degree_digits + 4, degree_digits + 3)) {
       whole   <- floor(value)
       degrees <- floor(whole / 10000)
@@ -269,20 +266,13 @@ read_single_coordinate <- function(text, which_one) {
 
 
 
-# 4. Reading the TRY release ----
+# Reading the TRY release ------------------------------------------------------
 
-# The release is read once, in pieces, and its Adansonia rows are saved next to
-# it for later runs.
-
-# Text that every kept line must contain; change it only if genus_pattern
-# changes.
 line_filter <- "dansonia"
 
 try_path   <- if (given_path(try_data_file)) sub("(?<!:)[/\\\\]+$", "", try_data_file, perl = TRUE) else ""
 try_folder <- if (try_path != "" && dir.exists(try_path)) try_path else if (try_path != "") dirname(try_path) else ""
 
-# find_try_release_file() returns the .txt file whose first line holds the TRY
-# column names.
 find_try_release_file <- function(path) {
   if (path == "" || !file.exists(path)) return(NA_character_)
   if (!dir.exists(path)) return(path)
@@ -320,14 +310,10 @@ if (!is.na(release_file)) {
   release_name <- basename(release_file)
   release_size <- format(file.size(release_file), scientific = FALSE)
   
-  # The saved rows go next to the release, or to the results folder if that
-  # folder is read-only.
   rows_folder <- if (can_write(dirname(release_file))) dirname(release_file) else try_results_folder
   subset_file <- file.path(rows_folder, rows_name(release_name))
   info_file   <- file.path(rows_folder, info_name(release_name))
   
-  # Saved rows are reused if they come from a release of the same name and
-  # size.
   saved_info <- read_info(info_file)
   rows_are_current <- file.exists(subset_file) && !is.null(saved_info) &&
     identical(saved_info$release[1], release_name) &&
@@ -340,8 +326,6 @@ if (!is.na(release_file)) {
   } else {
     message("Reading the TRY release once, in pieces, and keeping the rows with '", line_filter,
             "' (this takes several minutes; later runs use the saved rows)")
-    # Rows go to a temporary file first, so that an interrupted run never
-    # leaves a complete-looking file.
     partial_file <- paste0(subset_file, ".part")
     input  <- file(release_file, open = "rb")
     output <- file(partial_file, open = "wb")
@@ -372,7 +356,7 @@ if (!is.na(release_file)) {
             format(kept_rows, big.mark = ","), " rows saved in ", subset_file)
   }
 } else {
-  # Without a release, the rows saved by an earlier run are used.
+  
   search_folders <- unique(Filter(function(folder) folder != "" && dir.exists(folder),
                                   c(try_folder, try_results_folder)))
   saved_rows <- unlist(lapply(search_folders, list.files, pattern = "_adansonia_rows\\.tsv$", full.names = TRUE))
@@ -387,13 +371,11 @@ if (!is.na(release_file)) {
   message("The TRY release was not found; using the rows saved by an earlier run: ", subset_file)
 }
 
-# Every column is read as text so that no value is changed.
 try_data <- data.table::fread(subset_file, sep = "\t", quote = "", encoding = "Latin-1",
                               colClasses = "character", na.strings = c("", "NA"), fill = TRUE,
                               showProgress = FALSE)
 try_data <- tibble::as_tibble(try_data)
 
-# TRY files end with an empty column.
 try_data <- try_data[, colSums(!is.na(try_data)) > 0 | !grepl("^V\\d+$", names(try_data))]
 
 needed_columns <- c("LastName", "FirstName", "DatasetID", "Dataset", "SpeciesName", "AccSpeciesName",
@@ -413,12 +395,11 @@ message("TRY release: ", format(release_records, big.mark = ","), " records; Ada
         format(nrow(try_data), big.mark = ","))
 
 
-# 5. One row per TRY Adansonia observation ----
+# One row per TRY Adansonia observation ----------------------------------------
 
 adansonia <- filter(try_data, str_detect(AccSpeciesName, regex(genus_pattern, ignore_case = TRUE)))
 if (nrow(adansonia) == 0) stop("The TRY release holds no records of the genus Adansonia.", call. = FALSE)
 
-# An observation may combine records from several datasets; all are listed.
 observations <- adansonia %>%
   group_by(ObservationID) %>%
   summarise(species = collapse_unique(AccSpeciesName),
@@ -430,8 +411,6 @@ observations <- adansonia %>%
             reference = collapse_unique(Reference),
             .groups = "drop")
 
-# coordinate_value() uses the standardised value, or converts the original text
-# where TRY gives none.
 coordinate_value <- function(data_id, which_one) {
   adansonia %>%
     filter(is.na(TraitID), DataID == data_id, !tolower(OriglName) %in% map_grid_names) %>%
@@ -452,8 +431,6 @@ map_grid_only <- adansonia %>%
   filter(is.na(TraitID), tolower(OriglName) %in% map_grid_names) %>%
   distinct(ObservationID) %>% mutate(has_map_grid_coordinates = TRUE)
 
-# Each numeric trait becomes one column, averaged where an observation has
-# several values.
 trait_values <- adansonia %>%
   filter(!is.na(TraitID), !is.na(StdValue)) %>%
   mutate(column = paste0("try_", TraitID, "_", to_dictionary_style(TraitName),
@@ -481,14 +458,13 @@ message("TRY Adansonia observations: ", nrow(try_observations), " (",
         sum(try_observations$valid_position), " with coordinates)")
 
 
-# 6. BAM baobab records ----
+# BAM baobab records -----------------------------------------------------------
 
 if (!file.exists(public_data_file)) {
   stop("The public data file was not found: ", public_data_file,
        ". Render 2_QAQC_BAM_Data.qmd first.", call. = FALSE)
 }
-# The baobab records of the public file. The species as recorded is withheld
-# from that file, so baobabs are identified by tree type.
+
 public_baobabs <- read_csv(public_data_file, col_types = cols(.default = col_character()),
                            na = c("", "NA"), progress = FALSE) %>% rename_to_roles() %>%
   filter(tree_type %in% "baobab")
@@ -498,13 +474,11 @@ bam <- public_baobabs %>%
   filter(!is.na(latitude), !is.na(longitude))
 message("BAM baobab records with coordinates in the public file: ", format(nrow(bam), big.mark = ","))
 
-# Words that identify BAM contributors: the observer names published with
-# consent. "Anonymous" identifies no one and is left out.
 bam_name_words <- unique(tolower(unlist(str_split(na.omit(bam$observer_name), "[^\\p{L}]+"))))
 bam_name_words <- setdiff(bam_name_words[nchar(bam_name_words) >= 3], "anonymous")
 
 
-# 7. Comparing TRY with BAM ----
+# Comparing TRY with BAM -------------------------------------------------------
 
 sf_use_s2(TRUE)
 bam_points <- st_as_sf(bam, coords = c("longitude", "latitude"), crs = 4326, remove = FALSE)
@@ -572,7 +546,7 @@ duplicate_check <- try_observations %>%
                                         "no coordinates: check by hand")), ObservationID)
 
 
-# 8. Trait coverage for A. digitata ----
+# Trait coverage for A. digitata -----------------------------------------------
 
 target <- filter(adansonia, AccSpeciesName == target_species, !is.na(TraitID))
 located_ids <- try_observations$ObservationID[try_observations$valid_position]
@@ -598,7 +572,7 @@ trait_coverage <- try_traits %>%
   arrange(is.na(TraitID), desc(try_observations))
 
 
-# 9. Saving the results 
+# Saving the results -----------------------------------------------------------
 
 summary_table <- tibble(
   measure = c("TRY records in the release", "TRY Adansonia observations",
@@ -618,7 +592,6 @@ summary_table <- tibble(
             nrow(bam))
 )
 
-# Figures for A. digitata alone, as quoted in the Technical Validation.
 target_check <- filter(duplicate_check, str_detect(species, fixed(target_species)))
 target_trait_names <- sort(unique(na.omit(target$TraitName)))
 summary_table <- bind_rows(
@@ -637,13 +610,22 @@ summary_table <- bind_rows(
   )
 )
 
+covariate_columns_in_public_file <- c("precipitation_mm", "temperature_c", "pet_mm", "aridity_index",
+                                      "aridity_class", "sand_percent", "silt_percent", "clay_percent",
+                                      "texture_class", "slope_degrees", "in_protected_area", "protected_area_name")
+public_file_checksum <- function(path) {
+  table <- readr::read_csv(path, col_types = readr::cols(.default = readr::col_character()),
+                           na = c("", "NA"), progress = FALSE)
+  table <- table[, setdiff(names(table), covariate_columns_in_public_file), drop = FALSE]
+  digest::digest(as.data.frame(table), algo = "md5")
+}
+
 # The MD5 checksum of the public file read here lets 5_Summary_report_BAM.qmd
-# confirm that these results match the current public file.
 
 summary_table <- bind_rows(summary_table, tibble(
   measure = c("TRY release version", "Public data file MD5 checksum"),
   value = c(if (given_path(try_release_version)) try_release_version else "not recorded",
-            unname(tools::md5sum(public_data_file)))))
+            public_file_checksum(public_data_file))))
 
 write_excel_csv(try_observations, try_observations_output, na = "NA")
 write_excel_csv(duplicate_check, duplicate_check_output, na = "NA")
@@ -668,6 +650,7 @@ africa <- filter(world_countries, continent == "Africa")
 
 # The map shows mainland Africa and Madagascar; small outlying islands do not
 # set the frame.
+
 africa_parts <- st_cast(st_geometry(africa), "POLYGON")
 africa_frame <- st_bbox(africa_parts[as.numeric(st_area(st_set_crs(africa_parts, NA))) >= 1])
 map_extent <- c(xmin = africa_frame[["xmin"]] - 2, xmax = africa_frame[["xmax"]] + 2,
@@ -675,7 +658,7 @@ map_extent <- c(xmin = africa_frame[["xmin"]] - 2, xmax = africa_frame[["xmax"]]
 in_frame <- function(x, y) x >= map_extent[["xmin"]] & x <= map_extent[["xmax"]] &
   y >= map_extent[["ymin"]] & y <= map_extent[["ymax"]]
 
-# colours remain distinct under common colour-vision deficiencies.
+# Okabe-Ito colours remain distinct under common colour-vision deficiencies.
 
 assessment_colours <- c("probable duplicate" = "#D55E00", "possible duplicate" = "#E69F00",
                         "same site as BAM records, different tree" = "#009E73", "not in BAM" = "#0072B2")
@@ -728,7 +711,7 @@ ggsave(paste0(figure_file, ".png"), supplementary_figure_1, width = 120, height 
        dpi = 600, bg = "white", device = ragg::agg_png)
 
 
-# 11. Report 
+# Report------------------------------------------------------------------------
 
 message("\nCross-check of BAM with TRY:")
 for (i in seq_len(nrow(summary_table))) {
