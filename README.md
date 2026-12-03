@@ -2,7 +2,7 @@
 
 This respository contains the data and code used to process and analyse community-contributed Baobab in Africa Mapped (BAM) dataset. It provides the resources needed to reproduce the quality control checks (QAQC) procedures, the figures, and tables presented in the following publication: 
 
-> Chafika Phiri, Andrew M. Cunliffe, Sarah Venter, Nicholas Bii, Aisha T. Bello, Francis Chitsa, Dawn Cory-Toussaint, Kenneth F. Egbadzor, Tapiwa Gumbo, Dave Hodgson, Michelle Hurley, Steven Khosa, Alan D. Nare, Justice Muvengwi, Okopi Ade, Adler Santana Medeiros, Lena Grieger. (Year). *Paper title*. Journal. DOI: https://doi.org/...
+> Chafika Phiri, Andrew M. Cunliffe, Sarah Venter, Okopi Ade, Aisha T. Bello, Nicholas Bii, Francis Chitsa, Dawn Cory-Toussaint, Tichaona Danyere, Kenneth F. Egbadzor, Lena Grieger, Tapiwa Gumbo, Dave Hodgson, Michelle Hurley, Steven Khosa, Tafadzwa Matengo, Adler Santana Medeiros, Justice Muvengwi, Alan D. Nare, Patmore Ngorima, Paula Pebsworth, Mariëtte van der Walt. (Year). *Paper title*. Journal. DOI: https://doi.org/...
 
 A permanent version of this repository is archived at [![DOI](https://zenodo.org/badge/DOI/...svg)](...)
 
@@ -26,7 +26,7 @@ The Baobab in Africa Mapped (BAM) project aims to create an open-source, communi
 |---------|-------------|
 | *1_Harmonise_tree_data.R* | Reads individual contributor files and harmonises their column names and variables against the BAM variable dictionary. |
 | *2_QAQC_BAM_Data.qmd* | Performs quality checks including validation, exclusion, correction, privacy and publication rules; generates the public dataset. |
-| *3_TRY_comparison_check.R* | Identifies potential duplicate records by cross-referencing all *Adansonia* observations in the TRY database (Version 7) against the harmonised BAM baobab records. |
+| *3_TRY_comparison_check.R* | Identifies potential duplicate records by cross-referencing all *Adansonia* observations in the TRY database (Version 6) against the harmonised BAM baobab records. |
 | *4_Environmental_covariates.R* | Extracts environmental covariates for every baobab location, including climate, soil, topography, and protected-area status. |
 | *5_Summary_report_BAM.qmd* | Generates summary statistics, spatial distribution maps, and visualisations to provide an overview of the BAM datase. |
 
