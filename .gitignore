@@ -47,3 +47,8 @@ po/*~
 
 # RStudio Connect folder
 rsconnect/
+
+# Raw and processed data, and analysis results. These may contain contributor
+# details or the locations of sensitive species, so they must not be committed.
+data/
+results/

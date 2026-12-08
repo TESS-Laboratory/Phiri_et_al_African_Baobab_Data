@@ -85,7 +85,7 @@ files_dated_from_photographs <- c("Kremetart_negative_trees.csv")
 # restricted by the data provider.
 
 files_with_selected_values <- list(
-  "21 11 2026 Baobab_baseline_v1_Tafadzwa_Matengo" = c("position", "girth", "height", "canopy")
+  "21 11 2026 Baobab_baseline_v1_restricted" = c("position", "girth", "height", "canopy")
 )
 
 # TRUE also removes trees recorded as dead in a status column
