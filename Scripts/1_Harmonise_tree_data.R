@@ -53,7 +53,7 @@ dem_local_source                  <- ""  # elevation model (GeoTIFF); "" uses Co
 
 elephant_range_folder <- "data/elephant_geopackage"
 
-iucn_red_list_version <- "3"
+iucn_red_list_version <- "2021-2"
 
 # Version of the BAM field protocol 
 bam_protocol_version <- "3"

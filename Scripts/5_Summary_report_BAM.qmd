@@ -35,9 +35,9 @@ params:
 
 # Packages
 
-required_packages <- c("readr", "dplyr", "tidyr", "stringr", "forcats", "ggplot2",
+required_packages <- c("readr", "dplyr", "stringr", "forcats", "ggplot2",
                        "patchwork", "scales", "sf", "rnaturalearth",
-                       "rnaturalearthdata", "knitr", "ragg", "systemfonts")
+                       "rnaturalearthdata", "knitr", "ragg", "systemfonts", "digest")
 missing_packages <- required_packages[!vapply(required_packages, requireNamespace,
                                               logical(1), quietly = TRUE)]
 if (length(missing_packages) > 0) {
@@ -54,7 +54,6 @@ suppressPackageStartupMessages({
   library(rnaturalearthdata)  # data used by rnaturalearth
   library(readr)              # reading CSV files
   library(dplyr)              # table manipulation
-  library(tidyr)              # reshaping tables
   library(stringr)            # text handling
   library(forcats)            # ordering species in Figure 2e
   library(ggplot2)            # figures
@@ -66,7 +65,9 @@ suppressPackageStartupMessages({
 
 double_column_mm      <- 183
 maximum_height_mm     <- 170
-figure_2_height_mm    <- 170
+figure_2_width_mm     <- 159          # text width of an A4 page with 2.54 cm margins
+figure_2_height_mm    <- 150
+figure_2_row_heights  <- c(2.4, 1.25)  # upper row (panels a-d), panel e
 webpage_map_size_mm   <- 210
 figure_resolution_dpi <- 600
 text_size_pt          <- 7
@@ -109,6 +110,11 @@ inset_connector_linetype <- "dotted"
 number_of_species_shown <- 15
 
 project_team_survey_files <- c()
+
+# Columns added to the public file by 4_Environmental_covariates.R
+covariate_columns_in_public_file <- c("precipitation_mm", "temperature_c", "pet_mm", "aridity_index",
+                                      "aridity_class", "sand_percent", "silt_percent", "clay_percent",
+                                      "texture_class", "slope_degrees", "in_protected_area", "protected_area_name")
 ```
 
 ```{r}
@@ -134,7 +140,6 @@ public_data_file           <- pipeline_value("public_data_file")            # wr
 dictionary_file            <- pipeline_value("dictionary_file")             # BAM_variable_dictionary.csv
 qaqc_results_folder        <- pipeline_value("qaqc_results_folder")         # record counts and completeness
 try_results_folder         <- pipeline_value("try_results_folder")          # 3_TRY_comparison_check.R
-environment_results_folder <- pipeline_value("environment_results_folder")  # 4_Environmental_covariates.R
 
 # Output folder: Figure 2, the web-page map and the overview numbers are
 # written here; Figure 3 is read from it.
@@ -165,7 +170,6 @@ cat("\nFiles used by 5_Summary_report_BAM.qmd:",
     "\n  dictionary:           ", dictionary_file,
     "\n  QA/QC results:        ", qaqc_results_folder,
     "\n  TRY results:          ", try_results_folder,
-    "\n  environment results:  ", environment_results_folder,
     "\n  figures folder:       ", figures_folder, "\n", sep = "", file = stderr())
 
 # Every value is read as text so that nothing changes on reading.
@@ -411,11 +415,11 @@ note_number("Most frequent non-baobab species", paste(head(species_counts$name, 
 
 ```{r}
 #| label: fig-distribution-size
-#| fig-cap: !expr paste0("Distribution, size and species of the trees in the BAM public dataset. **a**, Locations of tree observations (Africa Albers equal-area projection); baobabs are drawn on top of non-baobab trees, and the inset enlarges the area around the box, which holds the densest cluster of records; dotted lines join the box to the inset. **b**–**d**, Numbers of trees by stem circumference (**b**), tree height (**c**) and canopy area (**d**), calculated as an ellipse from the longer and the shorter crown diameter; heights are in 1 m bins, because most were estimated to the nearest metre; circumference and canopy area are on logarithmic axes. n gives the number of trees in each panel; trees whose type was not recorded are not shown in **b**–**d**. **e**, The ", number_of_species_shown, " most frequently recorded non-baobab species, by accepted name in World Flora Online.")
-#| fig-width: 7.205
-#| fig-height: 6.693
+#| fig-cap: !expr 'paste0("Distribution, size and species of the trees in the BAM public dataset. **a**, Locations of tree observations (Africa Albers equal-area projection); baobabs are drawn on top of non-baobab trees, and the inset enlarges the area around the box, which holds the densest cluster of records; dotted lines join the box to the inset. **b**–**d**, Numbers of trees by stem circumference (**b**), tree height (**c**) and canopy area (**d**), calculated as an ellipse from the longer and the shorter crown diameter; heights are in 1 m bins, because most heights were recorded at different resolutions:most to the nearest metre and many to the nearest half metre; circumference and canopy area are on logarithmic axes. n gives the number of trees in each panel; trees whose type was not recorded are not shown in **b**–**d**. **e**, The ", number_of_species_shown, " most frequently recorded non-baobab species, by accepted name in World Flora Online.")'
+#| fig-width: 6.260
+#| fig-height: 5.906
 #| out-width: "100%"
-#| fig-pos: "htbp"
+#| fig-pos: "H"
 
 sf_use_s2(FALSE)  # planar operations are sufficient for drawing
 # Countries are cropped to the region around Africa before projection, so
@@ -616,11 +620,11 @@ panel_species <- ggplot(species_shown, aes(x = records, y = fct_reorder(name, re
 figure_distribution_size <- ((map_with_inset | (panel_circumference / panel_height / panel_canopy)) +
                                plot_layout(widths = c(2.1, 1))) /
   panel_species +
-  plot_layout(heights = c(2.4, 1), guides = "collect") &
+  plot_layout(heights = figure_2_row_heights, guides = "collect") &
   theme(legend.position = "bottom")
 
 save_journal_figure(figure_distribution_size, "figure_2_distribution_size_species",
-                    width_mm = double_column_mm, height_mm = figure_2_height_mm)
+                    width_mm = figure_2_width_mm, height_mm = figure_2_height_mm)
 figure_distribution_size
 ```
 
@@ -646,33 +650,51 @@ ggsave(file.path(figures_folder, "webpage_map.png"), map_for_webpage,
 ```{r}
 #| label: environment-data
 
-# Reads the outputs of 4_Environmental_covariates.R so that the figure and the
-# numbers quoted beside it come from the same run.
+# Covariates are read from the public file, so that Figure 3 and the numbers
+# quoted beside it describe the same records.
 
 environment_figure_extension <- if (knitr::is_latex_output()) "pdf" else "png"
 
 environment_figure_file <- file.path(figures_folder,
                                      paste0("figure_3_environment.", environment_figure_extension))
-covariates_file <- file.path(environment_results_folder, "baobab_environmental_covariates.csv")
 
-for (needed_file in c(covariates_file, environment_figure_file)) {
-  stop_if_stale(!file.exists(needed_file), paste(basename(needed_file), "was not found."),
-                "4_Environmental_covariates.R")
-}
-
-stop_if_stale(file.mtime(covariates_file) < file.mtime(public_data_file),
-              "The environmental covariates are older than the public data file.", "4_Environmental_covariates.R")
-stop_if_stale(file.mtime(environment_figure_file) < file.mtime(covariates_file),
-              "Figure 3 is older than the environmental covariates.", "4_Environmental_covariates.R")
-
-covariates <- read_csv(covariates_file, show_col_types = FALSE, progress = FALSE)
-stop_if_stale(sum(covariates$records) != sum(tree_data$tree_type == "baobab" & !is.na(tree_data$latitude)),
-              "The covariate file does not hold the baobab records of the public data file.",
+missing_covariates <- setdiff(covariate_columns_in_public_file, names(public_data_raw))
+stop_if_stale(length(missing_covariates) > 0,
+              paste0("The public data file has no covariate column(s): ",
+                     paste(missing_covariates, collapse = ", "), "."),
               "4_Environmental_covariates.R")
 
-baobab_covariates   <- uncount(covariates, records, .remove = FALSE)
+stop_if_stale(!file.exists(environment_figure_file),
+              paste(basename(environment_figure_file), "was not found."), "4_Environmental_covariates.R")
+stop_if_stale(file.mtime(environment_figure_file) < file.mtime(public_data_file),
+              "Figure 3 is older than the public data file.", "4_Environmental_covariates.R")
+
+# to_true_false() reads TRUE/FALSE, 1/0 or yes/no as a logical value.
+to_true_false <- function(values) {
+  values <- str_to_lower(str_squish(values))
+  case_when(values %in% c("true", "t", "1", "yes") ~ TRUE,
+            values %in% c("false", "f", "0", "no") ~ FALSE,
+            TRUE ~ NA)
+}
+
+# tree_data keeps the row order of public_data_raw.
+baobab_covariates <- bind_cols(select(tree_data, tree_type, latitude, longitude),
+                               select(public_data_raw, all_of(covariate_columns_in_public_file))) %>%
+  filter(tree_type == "baobab", !is.na(latitude), !is.na(longitude)) %>%
+  mutate(across(c(precipitation_mm, temperature_c, pet_mm, aridity_index, sand_percent,
+                  silt_percent, clay_percent, slope_degrees), as.numeric),
+         in_protected_area = to_true_false(in_protected_area))
+
+# protected_area_name is empty outside protected areas, so it is not checked.
+checked_covariates <- setdiff(covariate_columns_in_public_file, "protected_area_name")
+empty_covariates   <- checked_covariates[vapply(baobab_covariates[checked_covariates],
+                                                function(column) all(is.na(column)), logical(1))]
+stop_if_stale(nrow(baobab_covariates) == 0 || length(empty_covariates) > 0,
+              paste0("No baobab has a value for: ", paste(empty_covariates, collapse = ", "), "."),
+              "4_Environmental_covariates.R")
+
 baobabs_in_figure_3 <- nrow(baobab_covariates)
-number_of_locations <- nrow(covariates)
+number_of_locations <- nrow(distinct(baobab_covariates, latitude, longitude))
 semi_arid_share     <- round(100 * mean(baobab_covariates$aridity_class == "Semi-arid", na.rm = TRUE))
 protected_share     <- round(100 * mean(baobab_covariates$in_protected_area, na.rm = TRUE))
 
@@ -680,11 +702,9 @@ texture_shares <- baobab_covariates %>%
   filter(!is.na(texture_class)) %>%
   count(texture_class, sort = TRUE) %>%
   mutate(percent = round(100 * n / sum(n)))
-texture_split_text <- if (nrow(texture_shares) >= 2) {
-  paste0("; the baobabs are split between ", tolower(texture_shares$texture_class[1]), " (",
-         texture_shares$percent[1], "%) and ", tolower(texture_shares$texture_class[2]), " (",
-         texture_shares$percent[2], "%)")
-} else ""
+texture_text <- paste0(if (sum(head(texture_shares$n, 2)) < sum(texture_shares$n)) "almost all" else "all",
+                       " baobabs grow on ", paste0(tolower(head(texture_shares$texture_class, 2)), " (",
+                                                   head(texture_shares$percent, 2), "%)", collapse = " or "))
 for (k in seq_len(min(2, nrow(texture_shares)))) {
   note_number(paste0("Baobabs on ", tolower(texture_shares$texture_class[k]), " (%)"), texture_shares$percent[k])
 }
@@ -707,13 +727,13 @@ for (measure in c("precipitation_mm", "temperature_c", "aridity_index", "slope_d
 
 # Environment of the baobabs
 
-@fig-environment describes the environment of the `r format_count(baobabs_in_figure_3)` baobabs, recorded at `r format_count(number_of_locations)` unique locations; baobabs that share a location share its values. Mean annual precipitation has a median of `r describe_distribution(baobab_covariates$precipitation_mm, "mm", 0)` and mean annual temperature a median of `r describe_distribution(baobab_covariates$temperature_c, "°C")`. The median aridity index is `r aridity_text`, and `r semi_arid_share`% of baobabs grow in the semi-arid class. The median slope is `r describe_distribution(baobab_covariates$slope_degrees, "°")` and the median topsoil sand content `r sprintf("%.0f%%", quartiles_of(baobab_covariates$sand_percent)[["median"]])`. `r protected_share`% of baobabs lie inside a protected area.
+@fig-environment describes the environment of the `r format_count(baobabs_in_figure_3)` baobabs, recorded at `r format_count(number_of_locations)` unique locations; baobabs that share a location share its values. Mean annual precipitation has a median of `r describe_distribution(baobab_covariates$precipitation_mm, "mm", 0)` and mean annual temperature a median of `r describe_distribution(baobab_covariates$temperature_c, "°C")`. The median aridity index is `r aridity_text`, and `r semi_arid_share`% of baobabs grow in the semi-arid class. The median slope is `r describe_distribution(baobab_covariates$slope_degrees, "°")`. Topsoils are sandy (median `r sprintf("%.0f", quartiles_of(baobab_covariates$sand_percent)[["median"]])`% sand), and `r texture_text`, in roughly equal shares (Fig. 3e). More than half of the baobab records (`r protected_share`%) lie inside protected areas (Fig. 3f).
 
 ```{r}
 #| label: fig-environment
-#| fig-cap: !expr paste0("Environmental conditions of the baobabs in the BAM public dataset (n = ", format_count(baobabs_in_figure_3), " baobabs at ", format_count(number_of_locations), " unique locations; baobabs that share a location share its values). **a**, Aridity index; **b**, slope; **c**, mean annual precipitation; **d**, mean annual air temperature; **e**, topsoil (0–20 cm) texture of each baobab on the USDA soil texture triangle, shaded by the number of baobabs in each 1% cell of the triangle to show how concentrated they are, with the share of baobabs given for classes holding at least 5% of them", texture_split_text, "; **f**, share of baobabs inside and outside protected areas, overall and for each country, with the number of baobabs (n).")
+#| fig-cap: !expr paste0("Environmental conditions of the baobabs in the BAM public dataset (n = ", format_count(baobabs_in_figure_3), " baobabs at ", format_count(number_of_locations), " unique locations; baobabs that share a location share its values). **a**, Aridity index; **b**, slope; **c**, mean annual precipitation; **d**, mean annual air temperature; **e**, topsoil (0–20 cm) texture of each baobab on the USDA soil texture triangle, shaded by the number of baobabs in each 1% cell of the triangle to show how concentrated they are, with the share of baobabs given for classes holding at least 5% of them; ", texture_text, "; **f**, share of baobabs inside and outside protected areas, overall and for each country, with the number of baobabs (n).")
 #| out-width: "100%"
-#| fig-pos: "htbp"
+#| fig-pos: "H"
 
 knitr::include_graphics(environment_figure_file)
 ```
@@ -733,9 +753,6 @@ try_value <- function(measure) {
   if (length(value) == 0) NA_character_ else value[1]
 }
 
-covariate_columns_in_public_file <- c("precipitation_mm", "temperature_c", "pet_mm", "aridity_index",
-                                      "aridity_class", "sand_percent", "silt_percent", "clay_percent",
-                                      "texture_class", "slope_degrees", "in_protected_area", "protected_area_name")
 public_file_checksum <- function(path) {
   table <- readr::read_csv(path, col_types = readr::cols(.default = readr::col_character()),
                            na = c("", "NA"), progress = FALSE)
@@ -773,7 +790,7 @@ readr::write_excel_csv(overview_numbers, file.path(figures_folder, "manuscript_o
 
 # Overlap with the TRY Plant Trait Database
 
-The TRY release (version `r try_value("TRY release version")`) held `r try_observations` *Adansonia* observations, of which `r try_with_coordinates` had coordinates, including `r try_digitata_located` of *A. digitata*. ``` r if (length(try_digitata_distances_km) > 0) paste0("The nearest BAM baobabs lay ", paste(format_count(try_digitata_distances_km), collapse = " and "), " km from the georeferenced *A. digitata* observations. ") else ""``r try_probable_duplicates ``` TRY observations were classified as probable duplicates of BAM records. A map of the comparison, for checking, is saved by 3_TRY_comparison_check.R in its results folder; it is not a figure of the manuscript.
+The TRY release (version `r try_value("TRY release version")`) held `r try_observations` *Adansonia* observations, of which `r try_with_coordinates` had coordinates, including `r try_digitata_located` of *A. digitata*. `r if (length(try_digitata_distances_km) > 0) paste0("The nearest BAM baobabs lay ", paste(format_count(try_digitata_distances_km), collapse = " and "), " km from the georeferenced *A. digitata* observations. ") else ""` `r try_probable_duplicates` TRY observations were classified as probable duplicates of BAM records. A map of the comparison, for checking, is saved by 3_TRY_comparison_check.R in its results folder; it is not a figure of the manuscript.
 
 # Numbers for the manuscript
 

@@ -58,7 +58,6 @@ figures_folder             <- pipeline_value("figures_folder")              # Fi
 
 # Output files
 
-covariates_output     <- file.path(environment_results_folder, "baobab_environmental_covariates.csv")
 covariate_summary_output <- file.path(environment_results_folder, "covariate_summary.csv")
 sources_output        <- file.path(environment_results_folder, "data_sources_used.csv")
 figure_output_stem    <- file.path(figures_folder, "figure_3_environment")  # .pdf and .png
@@ -1199,7 +1198,6 @@ covariate_completeness <- tibble(variable = names(public_covariate_columns),
 write_excel_csv(covariate_completeness, file.path(environment_results_folder, "covariate_completeness.csv"))
 message("Covariates added to ", basename(public_data_file), " for ", sum(!is.na(location_row)), " baobab records")
 
-write_excel_csv(covariates, covariates_output, na = "NA")
 write_excel_csv(covariate_summary, covariate_summary_output, na = "NA")
 write_excel_csv(sources_used, sources_output, na = "NA")
 
