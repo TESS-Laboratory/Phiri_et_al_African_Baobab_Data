@@ -4,7 +4,9 @@ This respository contains the data and code used to process and analyse communit
 
 > Chafika Phiri, Andrew M. Cunliffe, Sarah Venter, Okopi Ade, Aisha T. Bello, Nicholas Bii, Francis Chitsa, Dawn Cory-Toussaint, Tichaona Danyere, Kenneth F. Egbadzor, Lena Grieger, Tapiwa Gumbo, Dave Hodgson, Michelle Hurley, Steven Khosa, Tafadzwa Matengo, Adler Santana Medeiros, Justice Muvengwi, Alan D. Nare, Patmore Ngorima, Paula Pebsworth, Mariëtte van der Walt. (Year). *Paper title*. Journal. DOI: https://doi.org/...
 
-This code is released under the Creative Commons Zero (CC0 1.0 Universal) public domain dedication (see `LICENSE`): [![Licence: CC0 1.0](...)](https://creativecommons.org/publicdomain/zero/1.0/)
+
+Use of this code is licensed under [![Licence: CC0 1.0](https://img.shields.io/badge/License-CC0%201.0-blue.svg)](https://creativecommons.org/publicdomain/zero/1.0/)
+
 
 Contact Chafika Phiri at Email: cp844@exeter.ac.uk
 
