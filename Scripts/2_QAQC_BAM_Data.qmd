@@ -113,6 +113,17 @@ gps_track_layers <- c("track_points", "route_points", "tracks", "routes")
 near_duplicate_metres                  <- 10
 near_duplicate_circumference_tolerance <- 0.10
 
+# The same tree recorded in two source files (rule 6). Every source file is
+# compared with every other, so new files are checked without any change here.
+# A record of one file and a record of another are taken as one tree when each
+# is the other's nearest record of the same tree type in that file, they lie
+# within same_tree_metres of each other, and their stem circumferences are
+# within same_tree_circumference_tolerance (or one is missing). The most
+# complete record is kept
+
+same_tree_metres                  <- 10    # two GNSS receivers, each several metres out
+same_tree_circumference_tolerance <- 0.10
+
 # Numeric limits are read from the dictionary columns qc_error_below,
 # qc_error_at_or_below, qc_error_above and qc_warning_above.
 # Accepted answers for variables marked "source-defined" in the dictionary.
@@ -435,6 +446,32 @@ record_corrections <- function(step, record_numbers, variable_name, original_val
 
 
 print_to_console <- function(...) cat(..., "\n", sep = "", file = stderr())
+
+# metres_between() gives the distance in metres between two positions on the
+# globe (haversine formula, mean Earth radius 6,371 km).
+metres_between <- function(lat_1, lon_1, lat_2, lon_2) {
+  to_radians <- pi / 180
+  a <- sin((lat_2 - lat_1) * to_radians / 2)^2 +
+    cos(lat_1 * to_radians) * cos(lat_2 * to_radians) * sin((lon_2 - lon_1) * to_radians / 2)^2
+  2 * 6371000 * asin(sqrt(pmin(a, 1)))
+}
+
+# join_matches_into_trees() joins matched pairs of records into trees, taking
+# the pairs in the order given (closest first). If A matches B and B matches C,
+# all three are one tree; but two records of one source file are never put in
+# the same tree, because one file records each tree once.
+join_matches_into_trees <- function(record_file, first, second) {
+  tree_of       <- seq_along(record_file)
+  files_in_tree <- as.list(record_file)
+  for (k in seq_along(first)) {
+    tree_1 <- tree_of[first[k]]
+    tree_2 <- tree_of[second[k]]
+    if (tree_1 == tree_2 || any(files_in_tree[[tree_2]] %in% files_in_tree[[tree_1]])) next
+    tree_of[tree_of == tree_2] <- tree_1
+    files_in_tree[[tree_1]]    <- c(files_in_tree[[tree_1]], files_in_tree[[tree_2]])
+  }
+  tree_of
+}
 
 
 read_correction_table <- function(path, from_column, to_column) {
@@ -775,7 +812,8 @@ rule_table <- bind_rows(
     Check = c("Stem circumference from DBH", "Multiple stems", "Elephant damage", "Species name",
               "Sensitive species", "Tree observation", "Duplicates: exact", "Duplicates: same tree on one date",
               "Duplicates: copied position", "Duplicates: same position in two files",
-              "Duplicates: near-duplicates", "Personal data", "Required coordinates",
+              "Duplicates: near-duplicates", "Duplicates: same tree in two datasets", "Personal data",
+              "Required coordinates",
               "Withheld columns", "Observation date"),
     Rule = c("where a stem has a DBH but no circumference, circumference = pi x DBH",
              "a single-stem tree has no second circumference; a multi-stem tree has one",
@@ -791,6 +829,9 @@ rule_table <- bind_rows(
              paste0("different files or sheets, same tree type, within ", near_duplicate_metres,
                     " m, stem circumferences within ", 100 * near_duplicate_circumference_tolerance,
                     "% and compatible dates"),
+             paste0("records of two different source files that are each other's nearest record of the ",
+                    "same tree type in the other file, within ", same_tree_metres,
+                    " m, stem circumferences within ", 100 * same_tree_circumference_tolerance, "% (or one missing)"),
              "email addresses removed from the file and from all text",
              "latitude and longitude both present",
              "listed dictionary variables (including the tree identifier, DBH and the species as recorded), internal derived variables and source columns",
@@ -807,6 +848,7 @@ rule_table <- bind_rows(
                       "every record at that position removed (trees of one form row: flagged)",
                       "the most complete record kept, others removed",
                       "the most complete record kept, others removed",
+                      "the most complete record kept (the more recent if equal), others removed",
                       "column removed; addresses replaced",
                       "record removed from the public file",
                       "not written to the public file",
@@ -1694,6 +1736,8 @@ A record enters the public file only if it is positively identified as an observ
 
 Duplicates are screened only among the records that passed all earlier checks, so a copy kept is never one removed for another reason. A tree is identified by its source file, sheet, section and identifier, because files holding several plots often number the trees of each plot from 1. Five rules are applied in turn: (1) exact duplicates; (2) the same tree recorded twice on one date; (3) different trees at the same position in one file, such as a plot centre copied to every tree, where every record at that position is removed, because the position is not that of the tree (where the trees share one row of a paired form, they are flagged instead); (4) the same position, full date and tree type in different files; and (5) near-duplicates without an identifier: records from different files or sheets of the same tree type within `r near_duplicate_metres` m of each other, with stem circumferences within `r 100 * near_duplicate_circumference_tolerance`% and compatible dates, which catches versions of one survey with rounded positions. Under rules 2, 4 and 5 the most complete record is kept (the earlier if equally complete).
 
+Rule 6 removes trees recorded again in another source file, for example a re-survey of trees mapped years earlier, or a tree submitted through two channels. Every source file is compared with every other, so files added later are checked in the same way. Two records of one tree made by different receivers, often years apart, can lie several metres apart, while neighbouring baobabs can stand closer than that, so position alone does not decide. A record is matched to a record of another file only if each is the other's nearest record of the same tree type in that file, they lie within `r same_tree_metres` m of each other, and their stem circumferences are within `r 100 * same_tree_circumference_tolerance`% (or one is missing). Each record is therefore matched to at most one record of each other file, and two records of one file are never merged, so neighbouring trees recorded in one survey stay separate. Of each tree, the most complete record is kept (the more recent if equally complete); values are not combined across records, because they were observed on different dates. Every record removed by rules 1 to 6 is listed in `qaqc_duplicates_removed.csv`, with the record kept in its place.
+
 ```{r}
 #| label: tree-observation-and-duplicate-checks
 
@@ -1936,6 +1980,78 @@ if (nrow(near_pool) > 1) {
   }
 }
 repeated_record <- repeated_record | seq_len(number_of_records) %in% near_duplicate_records
+kept_so_far <- kept_so_far & !repeated_record
+
+# Rule 6: the same tree recorded in two source files. Every file is compared
+# with every other; no file is named here. Each record is matched to at most
+# one record of each other file: its nearest record of the same tree type in
+# that file, provided that record's nearest in the first file is the first
+# record too (mutual nearest neighbours).
+
+same_tree_pool    <- candidates %>% filter(kept_so_far, !is.na(lat), type != "")
+same_tree_matches <- tibble(record_a = integer(), record_b = integer(), distance_m = numeric())
+
+if (nrow(same_tree_pool) > 1) {
+  sf_use_s2(TRUE)
+  pool_points <- st_as_sf(same_tree_pool, coords = c("lon", "lat"), crs = 4326, remove = FALSE)
+  neighbours  <- st_is_within_distance(pool_points, dist = same_tree_metres)
+
+  # Every ordered pair of records within same_tree_metres, from different
+  # files and of the same tree type.
+  close_pairs <- tibble(a = rep(seq_along(neighbours), lengths(neighbours)), b = unlist(neighbours)) %>%
+    filter(a != b,
+           same_tree_pool$source_file[a] != same_tree_pool$source_file[b],
+           same_tree_pool$type[a] == same_tree_pool$type[b]) %>%
+    mutate(distance_m = metres_between(same_tree_pool$lat[a], same_tree_pool$lon[a],
+                                       same_tree_pool$lat[b], same_tree_pool$lon[b]),
+           file_of_b  = same_tree_pool$source_file[b])
+
+  # For each record, its nearest record in each other file.
+  nearest_in_file <- close_pairs %>%
+    group_by(a, file_of_b) %>%
+    slice_min(distance_m, n = 1, with_ties = FALSE) %>%
+    ungroup()
+  nearest_key <- paste(nearest_in_file$a, nearest_in_file$b)
+
+  # Mutual nearest pairs (each listed once) with similar stem circumferences.
+  same_tree_matches <- nearest_in_file %>%
+    filter(a < b, paste(b, a) %in% nearest_key) %>%
+    mutate(size_a = same_tree_pool$circumference[a],
+           size_b = same_tree_pool$circumference[b]) %>%
+    filter(!is.finite(size_a) | !is.finite(size_b) |
+             abs(size_a - size_b) <= same_tree_circumference_tolerance * pmax(size_a, size_b)) %>%
+    transmute(record_a = same_tree_pool$record_number[a], record_b = same_tree_pool$record_number[b], distance_m) %>%
+    arrange(distance_m)
+}
+
+# Matches are joined into trees, closest first (a tree can be in three or more
+# files). The most complete record of each tree is kept, the more recent if
+# equally complete.
+same_tree_records <- integer()
+same_tree_removed <- tibble()
+if (nrow(same_tree_matches) > 0) {
+  linked_records <- sort(unique(c(same_tree_matches$record_a, same_tree_matches$record_b)))
+  tree_number    <- join_matches_into_trees(candidates$source_file[linked_records],
+                                            match(same_tree_matches$record_a, linked_records),
+                                            match(same_tree_matches$record_b, linked_records))
+  same_tree_removed <- candidates[linked_records, ] %>%
+    mutate(tree = tree_number, dataset = working_data$data_collection_method[linked_records]) %>%
+    group_by(tree) %>%
+    filter(n() > 1) %>%
+    arrange(desc(values), desc(coalesce(day, "")), record_number, .by_group = TRUE) %>%
+    mutate(kept_record = first(record_number), kept_dataset = first(dataset)) %>%
+    ungroup() %>%
+    filter(record_number != kept_record)
+  same_tree_records <- same_tree_removed$record_number
+  record_issues("duplicates", same_tree_removed$record_number, pair_name,
+                paste("same tree as record", same_tree_removed$kept_record),
+                "rule 6: same tree recorded in another source file", "error", "record removed")
+}
+# Pairs left unjoined (two records of one file would have met in one tree)
+# are not confirmed matches.
+same_tree_matches <- same_tree_matches %>%
+  filter(record_a %in% same_tree_records | record_b %in% same_tree_records)
+repeated_record <- repeated_record | seq_len(number_of_records) %in% same_tree_records
 ```
 
 ```{r}
@@ -2049,7 +2165,7 @@ if (nrow(comment_spelling_review) > 0) {
 
 # Public data file
 
-The public file, `r input_paths$public_file_name`, is saved in its own folder (`public_data`). It contains the record identifier, the dictionary variables in dictionary order, except those withheld (`r paste(dictionary$variable_name[dictionary$withheld & dictionary$kind != "email"], collapse = ", ")` and the email address), followed by the published derived variables in @tbl-derived`r if (publish_source_columns) " and the source columns" else ""`. `r if (!publish_source_columns) "The source columns, which record the file, sheet and row of each record, are not published; they remain in the internal reports." else ""` The tree identifier is withheld, because contributors reuse identifiers such as "1" or "T1" across files; it remains in the internal files, where the duplicate checks use it. DBH is withheld, because a circumference is calculated from it where none was measured (Step 6); calculated circumferences are not marked in the public file. Email addresses are removed: the email variable is withheld, and any email address written inside another value (for example, a comment) is replaced by "\[email address removed\]". Observer names are published only as names from the contributor list (Step 2) and only where the observer answered "yes" to the visibility question; where the answer is "no", "unknown" or blank, observer_name shows "`r anonymous_label`" (Step 3). Only records `r if (include_african_islands) "in Africa" else "on mainland Africa"` are included (Step 5). A record is removed if its latitude or longitude is missing, if it is not positively identified as a tree observation, or if it is a record of a sensitive species, whose photographs are not copied either (Step 10). Duplicates are removed by the five rules of Step 10, among the records that passed every other check. Each record carries, in `data_collection_method`, the dataset identifier of its source file from `source_dataset_ids.csv`: the BAM protocol version (`r if (nzchar(bam_protocol_version)) bam_protocol_version else "not set"`) for crowdsourced files, or "Existing" for contributed datasets, followed by place and year. Observation dates are written as ISO 8601 dates without a time: `YYYY-MM-DD`, or `YYYY-MM` and `YYYY` where the day or month was not recorded. Every empty value is written as NA.
+The public file, `r input_paths$public_file_name`, is saved in its own folder (`public_data`). It contains the record identifier, the dictionary variables in dictionary order, except those withheld (`r paste(dictionary$variable_name[dictionary$withheld & dictionary$kind != "email"], collapse = ", ")` and the email address), followed by the published derived variables in @tbl-derived`r if (publish_source_columns) " and the source columns" else ""`. `r if (!publish_source_columns) "The source columns, which record the file, sheet and row of each record, are not published; they remain in the internal reports." else ""` The tree identifier is withheld, because contributors reuse identifiers such as "1" or "T1" across files; it remains in the internal files, where the duplicate checks use it. DBH is withheld, because a circumference is calculated from it where none was measured (Step 6); calculated circumferences are not marked in the public file. Email addresses are removed: the email variable is withheld, and any email address written inside another value (for example, a comment) is replaced by "\[email address removed\]". Observer names are published only as names from the contributor list (Step 2) and only where the observer answered "yes" to the visibility question; where the answer is "no", "unknown" or blank, observer_name shows "`r anonymous_label`" (Step 3). Only records `r if (include_african_islands) "in Africa" else "on mainland Africa"` are included (Step 5). A record is removed if its latitude or longitude is missing, if it is not positively identified as a tree observation, or if it is a record of a sensitive species, whose photographs are not copied either (Step 10). Duplicates are removed by the six rules of Step 10, among the records that passed every other check; the records removed are listed in `qaqc_duplicates_removed.csv`. Each record carries, in `data_collection_method`, the dataset identifier of its source file from `source_dataset_ids.csv`: the BAM protocol version (`r if (nzchar(bam_protocol_version)) bam_protocol_version else "not set"`) for crowdsourced files, or "Existing" for contributed datasets, followed by place and year. Observation dates are written as ISO 8601 dates without a time: `YYYY-MM-DD`, or `YYYY-MM` and `YYYY` where the day or month was not recorded. Every empty value is written as NA.
 
 ```{r}
 #| label: tbl-derived
@@ -2217,6 +2333,10 @@ confirm(!any(public_record_numbers %in% removed_by_a_check),
 # species.
 confirm(all(is_tree_observation[public_record_numbers]), "a public record is not a tree observation.")
 confirm(!any(sensitive_record[public_record_numbers]), "a record of a sensitive species is in the public file.")
+# No two records matched as the same tree (rule 6) are both in the public file.
+confirm(!any(same_tree_matches$record_a %in% public_record_numbers &
+               same_tree_matches$record_b %in% public_record_numbers),
+        "two records of the same tree (rule 6) are both in the public file.")
 
 confirm(all(is_filled(kept_records$circumference_source) ==
               (is_filled(kept_records[[circumference_variable]]) |
@@ -2320,19 +2440,44 @@ save_word_table(variable_table_text, variable_table_number, paste0("Variables in
 removals_by_rule <- tibble(
   stage = c("Initial data compilation", rep("Coordinate completeness and precision", 2),
             "Geographic boundary checks", "Measurement plausibility", rep("Tree observation present", 2),
-            "Sensitive species", rep("Duplicate screening", 5), "Duplicate screening (flagged, kept)"),
+            "Sensitive species", rep("Duplicate screening", 6), "Duplicate screening (flagged, kept)"),
   rule = c("record has no values", "latitude or longitude missing", "position recorded imprecisely",
            "outside mainland Africa", "stem, height or crown value beyond an error limit",
            "GPS track or route point", "no attribute of a tree and no species recorded by the observer",
            paste("record of", paste(sensitive_species, collapse = ", ")),
            "rule 1: exact duplicate", "rule 2: same tree on one date", "rule 3: copied position (all records at it)",
            "rule 4: same position, date and tree type in two files", "rule 5: near-duplicate",
+           "rule 6: same tree recorded in two datasets",
            "rule 3: position shared by the trees of one form row"),
   records = c(sum(empty_record), sum(removed_no_position), sum(removed_imprecise), sum(removed_outside),
               sum(removed_implausible), sum(removed_gps_track), sum(removed_not_tree & !removed_gps_track),
               sum(removed_sensitive), sum(duplicate_record), nrow(repeated_visit),
               length(copied_position_records), nrow(cross_file_repeat), length(near_duplicate_records),
-              length(shared_row_position_records)))
+              length(same_tree_records), length(shared_row_position_records)))
+
+# Every record removed as a duplicate (rules 1 to 6), with the record kept in
+# its place and the distance between them, followed by the removed record's
+# provenance and values (internal use only: it holds observer names).
+
+duplicate_issues <- current_issues() %>%
+  filter(step == "duplicates", action_taken == "record removed", !is.na(record_number),
+         check != "record has no values") %>%
+  distinct(record_number, .keep_all = TRUE)
+removed_number <- duplicate_issues$record_number
+kept_number    <- as.integer(str_extract(paste(duplicate_issues$check, duplicate_issues$original_value),
+                                         "(?<=record )\\d+"))
+values_listed  <- dictionary$variable_name[dictionary$kind != "email"]
+duplicates_removed <- tibble(
+  record_id          = working_data$record_id[removed_number],
+  duplicate_rule     = duplicate_issues$check,
+  kept_record_id     = working_data$record_id[kept_number],
+  kept_record_public = if_else(keep_record[kept_number], "yes", "no"),
+  distance_to_kept_m = round(metres_between(latitude[removed_number], longitude[removed_number],
+                                            latitude[kept_number], longitude[kept_number]), 1),
+  dataset            = working_data$data_collection_method[removed_number],
+  kept_dataset       = working_data$data_collection_method[kept_number]) %>%
+  bind_cols(working_data[removed_number, c(source_columns, values_listed)]) %>%
+  arrange(duplicate_rule, kept_record_id)
 
 corrections_applied <- bind_rows(tibble(step = character(), record_number = integer(),
                                         variable_name = character(), original_value = character(),
@@ -2388,6 +2533,9 @@ manuscript_numbers <- tibble(
             if (is_filled(iucn_red_list_version)) iucn_red_list_version else "not recorded")
 )
 manuscript_numbers$value <- as.character(manuscript_numbers$value)
+manuscript_numbers <- bind_rows(manuscript_numbers, tibble(
+  quantity = "Records removed: same tree recorded in two datasets",
+  value    = as.character(length(same_tree_records))))
 
 # Trees in the public file by data collection method 
 
@@ -2438,6 +2586,7 @@ write_excel_csv(records_by_file, file.path(input_paths$results_folder, "manuscri
 write_excel_csv(variable_summary, file.path(input_paths$results_folder, "qaqc_variable_summary.csv"), na = "")
 write_excel_csv(corrections_applied, file.path(input_paths$results_folder, "qaqc_corrections_applied.csv"), na = "")
 write_excel_csv(removals_by_rule, file.path(input_paths$results_folder, "qaqc_removals_by_rule.csv"), na = "")
+write_excel_csv(duplicates_removed, file.path(input_paths$results_folder, "qaqc_duplicates_removed.csv"), na = "")
 write_excel_csv(tree_evidence_review, file.path(input_paths$results_folder, "tree_evidence_review.csv"), na = "")
 write_excel_csv(records_without_tree_evidence, file.path(input_paths$results_folder, "records_without_tree_evidence.csv"),
                 na = "")
@@ -2540,7 +2689,9 @@ data_quality_footnote <- paste0(
   "Duplicate screening: exact duplicates; the same tree on one date; every record at a position shared by ",
   "different trees in one file; the same position, date and tree type in different files; and near-duplicates ",
   "within ", near_duplicate_metres, " m with circumferences within ", 100 * near_duplicate_circumference_tolerance,
-  "%. The most complete record was kept, except at copied positions. ",
+  "%; and the same tree recorded in two source files (mutual nearest records of the same tree type ",
+  "within ", same_tree_metres, " m). ",
+  "The most complete record was kept, except at copied positions. ",
   "Taxonomic harmonisation: records whose recorded species name had no exact species-level match in World Flora ",
   "Online; no records are removed.")
 
@@ -2628,6 +2779,7 @@ The following files were written to the results folder:
 -   **public_data/`r input_paths$public_file_name`**: the public dataset (`r format(nrow(public_dataset), big.mark = ",")` records, `r ncol(public_dataset)` columns).
 -   **manuscript_numbers.csv** and **manuscript_table_records_by_file.csv**: the record counts quoted in the Data Descriptor, computed from the public file.
 -   **qaqc_removals_by_rule.csv**: the number of records removed by each rule (@tbl-removals-by-rule).
+-   **qaqc_duplicates_removed.csv**: every record removed as a duplicate (rules 1 to 6), with the rule, the `record_id` of the record kept in its place, whether that record is in the public file, the distance between the two, both datasets, and the removed record's provenance and values (internal use only; it holds observer names).
 -   **elephant_range_sources.csv**: for each elephant species, the IUCN range file read, the presence codes kept, the number of polygons and the IUCN compilation year and citation, for citing the range data (internal use only; the range data are never deposited).
 -   **tree_evidence_review.csv** and **records_without_tree_evidence.csv**: by source file, the records that reached the tree-observation check without a stem measurement and whether each was kept or removed, and every removed record with the values it holds (internal use only), for checking that no real tree was removed.
 -   **photographs_for_public/**: the photographs of the public records, named by `record_id`; the folder is emptied at the start of each run.

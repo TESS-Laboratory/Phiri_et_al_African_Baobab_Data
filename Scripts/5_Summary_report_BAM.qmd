@@ -70,8 +70,8 @@ figure_2_height_mm    <- 150
 figure_2_row_heights  <- c(2.4, 1.25)  # upper row (panels a-d), panel e
 webpage_map_size_mm   <- 210
 figure_resolution_dpi <- 600
-text_size_pt          <- 7
-small_text_size_pt    <- 6
+text_size_pt          <- 8
+small_text_size_pt    <- 7
 panel_label_size_pt   <- 8
 thin_line_pt          <- 0.25
 standard_line_pt      <- 0.5
